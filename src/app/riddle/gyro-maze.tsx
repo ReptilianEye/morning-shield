@@ -1,43 +1,219 @@
+import {
+  Canvas,
+  Fill,
+  Group,
+  Image,
+  Matrix4,
+  multiply4,
+  point,
+  rotateX,
+  rotateY,
+  scale,
+  Shader,
+  Skia,
+  translate,
+} from '@shopify/react-native-skia';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { PropsWithChildren } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import {
+  Ball as BallState,
+  getBumped as collide,
+  makeWorld,
+  pAdd,
+  pLen,
+  pReflect,
+  pScale,
+  useWorldImage,
+} from '@/game/world';
+import { median, Motion, useDeviceAccelorometer } from '@/hooks/device';
+import { Images, useImages } from '@/hooks/images';
+
+const source = Skia.RuntimeEffect.Make(`
+vec4 main(vec2 pos) {
+  // normalized x,y values go from 0 to 1, the canvas is 256x256
+  vec2 normalized = pos/vec2(256);
+  return vec4(normalized.x, normalized.y, 0.5, 1);
+}`)!;
+
+const width = 256;
+const height = 256;
+const unit = 16;
+
+const xs: number[] = [];
+const ys: number[] = [];
+
+const ball: BallState = {
+  pos: { x: 4, y: 1 },
+  vel: { x: 0.0, y: 0.0 },
+  radius: 0.375,
+  squish: 0.0,
+};
+
+const world = makeWorld(
+  '11111111111',
+  '10000s1e001',
+  '1000001e001',
+  '10011111001',
+  '10000000001',
+  '10000000001',
+  '11111111111'
+);
+
+function stepGame(motion: Motion) {
+  xs.push(motion.x);
+  ys.push(motion.y);
+  if (xs.length > 3) xs.shift();
+  if (ys.length > 3) ys.shift();
+  const xTilt = -median(xs);
+  const yTilt = +median(ys);
+  ball.pos = pAdd(ball.pos, ball.vel);
+  ball.vel.x += xTilt * 0.01;
+  ball.vel.y += yTilt * 0.01;
+
+  for (const norm of collide(world, ball)) {
+    const vel = pReflect(ball.vel, norm);
+    const k = ball.radius / pLen(norm);
+    const move = pScale(norm, k - 1);
+    ball.pos = pAdd(ball.pos, move);
+    ball.vel = pScale(vel, 0.8);
+  }
+
+  return { xTilt, yTilt };
+}
+
+const imageSources = {
+  ball: require('@/assets/game/ball.png'),
+  tile: require('@/assets/game/tile.png'),
+  wall: require('@/assets/game/wall.png'),
+};
+
+function Info({ children }: PropsWithChildren) {
+  return (
+    <View style={styles.infoContainer}>
+      <Text>{children}</Text>
+    </View>
+  );
+}
+
+function Ball({ matrix, images }: { matrix: Matrix4; images: Images }) {
+  const zero = -ball.radius;
+  const size = 2 * ball.radius;
+  return (
+    <Image
+      image={images['ball']}
+      matrix={matrix}
+      x={zero}
+      y={zero}
+      width={size}
+      height={size}
+    />
+  );
+}
+
+const worldVisualLayers = 5;
+
+function World({ matrix, images }: { matrix: Matrix4; images: Images }) {
+  const worldLower = useWorldImage(world, images, unit, false);
+  const worldUpper = useWorldImage(world, images, unit, true);
+  if (!worldLower || !worldUpper) return;
+  const ms = [];
+  for (let i = 0; i < worldVisualLayers; i++) {
+    const m = multiply4(matrix, translate(0, 0, 0.2 * i));
+    ms.push(m);
+  }
+
+  return (
+    <>
+      <Image
+        image={worldLower}
+        matrix={matrix}
+        x={-0.5}
+        y={-0.5}
+        width={world.width}
+        height={world.height}
+      />
+      {ms.map((m, i) => (
+        <Image
+          key={i}
+          image={worldUpper}
+          matrix={m}
+          x={-0.5}
+          y={-0.5}
+          width={world.width}
+          height={world.height}
+        />
+      ))}
+    </>
+  );
+}
 
 export default function GyroMazeRiddleScreen() {
+  const { available, granted, motion } = useDeviceAccelorometer(10);
+  const { images, error, total, ready } = useImages(imageSources);
+
+  const o = point(0.5 * width, 0.5 * height);
+  const { xTilt, yTilt } = stepGame(motion);
+
+  const viewMatrix = translate(-ball.pos.x, -ball.pos.y);
+  const rotMatrix = multiply4(rotateX(-yTilt), rotateY(+xTilt));
+  const ballMatrix = multiply4(translate(ball.pos.x, ball.pos.y), rotMatrix);
+
+  let content;
+  if (ready < total) content = <Info>Loading: {ready}/{total}</Info>;
+  else if (error) content = <Info>Loading failed: {error}</Info>;
+  else if (!available) content = <Info>Accelerometer not present</Info>;
+  else if (!granted) content = <Info>Sensor permissions not granted</Info>;
+  else
+    content = (
+      <Canvas style={{ width, height }}>
+        <Fill>
+          <Shader source={source} />
+        </Fill>
+        <Group matrix={translate(o.x, o.y)}>
+          <Group matrix={scale(16, 16)}>
+            <Group matrix={viewMatrix}>
+              <World matrix={rotMatrix} images={images} />
+              <Ball matrix={ballMatrix} images={images} />
+            </Group>
+          </Group>
+        </Group>
+      </Canvas>
+    );
+
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.header}>
-          <ThemedText type="code" themeColor="textSecondary">
-            RIDDLE 2 PLACEHOLDER
+        <View style={styles.topBar}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to home"
+            onPress={() => router.back()}
+            style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
+            <ThemedText type="smallBold">‹ Back</ThemedText>
+          </Pressable>
+          <ThemedText type="eyebrow" themeColor="textSecondary">
+            RIDDLE 2
           </ThemedText>
-          <ThemedText type="title">🌀 Gyroscope Maze</ThemedText>
+          <View style={styles.topBarSpacer} />
+        </View>
+
+        <View style={styles.header}>
+          <ThemedText type="title">Gyroscope Maze</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
             Tilt your phone to steer the ball from top-left to the goal sensor at bottom-right.
           </ThemedText>
         </View>
 
-        {/* Placeholder Canvas Area */}
-        <ThemedView type="backgroundElement" style={styles.canvasPlaceholder}>
-          <ThemedText type="subtitle">⚪ → 🎯 Physics Maze</ThemedText>
-          <ThemedText type="code">Gravity Vector: (x: 0.00, y: 0.00)</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary" style={styles.centerText}>
-            [Matter.js 2D World + Skia 60 FPS MazeCanvas + useTiltGravity Hook will render here]
-          </ThemedText>
-        </ThemedView>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.back()}
-          style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
-          <ThemedView type="backgroundSelected" style={styles.backButtonInner}>
-            <ThemedText type="smallBold">← Back to Landing Screen</ThemedText>
-          </ThemedView>
-        </Pressable>
+        <View style={styles.canvasArea}>{content}</View>
       </SafeAreaView>
+      <StatusBar style="auto" />
     </ThemedView>
   );
 }
@@ -52,31 +228,32 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     padding: Spacing.four,
-    justifyContent: 'space-between',
     gap: Spacing.three,
+  },
+  topBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  topBarSpacer: {
+    width: 64,
+  },
+  backButton: {
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 999,
   },
   header: {
     gap: Spacing.one,
   },
-  canvasPlaceholder: {
+  canvasArea: {
     flex: 1,
-    borderRadius: Spacing.four,
-    padding: Spacing.four,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.three,
   },
-  centerText: {
-    textAlign: 'center',
-  },
-  backButton: {
-    borderRadius: Spacing.three,
-  },
-  backButtonInner: {
-    paddingVertical: Spacing.three,
-    paddingHorizontal: Spacing.four,
-    borderRadius: Spacing.three,
+  infoContainer: {
     alignItems: 'center',
+    justifyContent: 'center',
   },
   pressed: {
     opacity: 0.75,
