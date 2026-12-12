@@ -15,8 +15,8 @@ import {
 } from '@shopify/react-native-skia';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { PropsWithChildren } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { PropsWithChildren, useCallback, useMemo, useState } from 'react';
+import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -33,14 +33,8 @@ import {
   useWorldImage,
 } from '@/game/world';
 import { median, Motion, useDeviceAccelorometer } from '@/hooks/device';
+import { useTheme } from '@/hooks/use-theme';
 import { Images, useImages } from '@/hooks/images';
-
-const source = Skia.RuntimeEffect.Make(`
-vec4 main(vec2 pos) {
-  // normalized x,y values go from 0 to 1, the canvas is 256x256
-  vec2 normalized = pos/vec2(256);
-  return vec4(normalized.x, normalized.y, 0.5, 1);
-}`)!;
 
 const width = 256;
 const height = 256;
@@ -155,8 +149,32 @@ function World({ matrix, images }: { matrix: Matrix4; images: Images }) {
 }
 
 export default function GyroMazeRiddleScreen() {
+  const theme = useTheme();
   const { available, granted, motion } = useDeviceAccelorometer(10);
   const { images, error, total, ready } = useImages(imageSources);
+  const [area, setArea] = useState({ width: 0, height: 0 });
+
+  const handleAreaLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    setArea({ width, height });
+  }, []);
+
+  // Square viewport that adapts to the width of the screen.
+  const size =
+    area.width > 0
+      ? Math.floor(Math.min(area.width, area.height > 0 ? area.height : area.width))
+      : 0;
+
+  const source = useMemo(
+    () =>
+      Skia.RuntimeEffect.Make(`
+vec4 main(vec2 pos) {
+  // normalized x,y values go from 0 to 1 across the square viewport
+  vec2 normalized = pos/vec2(${size > 0 ? size : width});
+  return vec4(normalized.x, normalized.y, 0.5, 1);
+}`)!,
+    [size]
+  );
 
   const o = point(0.5 * width, 0.5 * height);
   const { xTilt, yTilt } = stepGame(motion);
@@ -170,22 +188,28 @@ export default function GyroMazeRiddleScreen() {
   else if (error) content = <Info>Loading failed: {error}</Info>;
   else if (!available) content = <Info>Accelerometer not present</Info>;
   else if (!granted) content = <Info>Sensor permissions not granted</Info>;
-  else
+  else if (size > 0) {
+    const k = size / width;
     content = (
-      <Canvas style={{ width, height }}>
-        <Fill>
-          <Shader source={source} />
-        </Fill>
-        <Group matrix={translate(o.x, o.y)}>
-          <Group matrix={scale(16, 16)}>
-            <Group matrix={viewMatrix}>
-              <World matrix={rotMatrix} images={images} />
-              <Ball matrix={ballMatrix} images={images} />
+      <View style={[styles.viewport, { borderColor: theme.border }]}>
+        <Canvas style={{ width: size, height: size }}>
+          <Fill>
+            <Shader source={source} />
+          </Fill>
+          <Group matrix={scale(k, k)}>
+            <Group matrix={translate(o.x, o.y)}>
+              <Group matrix={scale(16, 16)}>
+                <Group matrix={viewMatrix}>
+                  <World matrix={rotMatrix} images={images} />
+                  <Ball matrix={ballMatrix} images={images} />
+                </Group>
+              </Group>
             </Group>
           </Group>
-        </Group>
-      </Canvas>
+        </Canvas>
+      </View>
     );
+  }
 
   return (
     <ThemedView style={styles.container}>
@@ -211,7 +235,9 @@ export default function GyroMazeRiddleScreen() {
           </ThemedText>
         </View>
 
-        <View style={styles.canvasArea}>{content}</View>
+        <View style={styles.canvasArea} onLayout={handleAreaLayout}>
+          {content}
+        </View>
       </SafeAreaView>
       <StatusBar style="auto" />
     </ThemedView>
@@ -250,6 +276,13 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  viewport: {
+    margin: Spacing.two,
+    borderWidth: 1.5,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#000',
   },
   infoContainer: {
     alignItems: 'center',
