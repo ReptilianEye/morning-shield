@@ -11,10 +11,13 @@ Instead of passively dismissing an alarm and opening social media in bed, users 
 1. **Conscious Wake-Up Riddles (Core Hardware Challenges)**
    - **🧊 Riddle 1: Break the AI Cat from Ice (`ice-cat`)** — Shake the phone ($> 2.2\text{g}$ total acceleration via `expo-sensors`) and tap weak-spot markers (`Gesture.Tap()`) to shatter a frosted `@shopify/react-native-skia` ice layer with procedural cracks and heavy haptic feedback.
    - **🌀 Riddle 2: Gyroscope / Tilt Maze (`gyro-maze`)** — Tilt the phone in 2D space to control `matter-js` world gravity at 60 FPS, guiding a ball through maze barriers to the goal sensor rendered on a Skia canvas.
-   - **🎨 Riddle 3: Color Match** - Pick one of 2 colors and use your phone's camera to hunt down object with closest matching color. 
+   - **🎨 Riddle 3: Color Match (`color-match`)** — Pick one of 2 complementary target shades and use the camera to find a matching object nearby.
+   - **🔢🔤 Riddle 4: Sequence Tap (`sequence-tap`)** — Clear 20 scattered non-overlapping tiles in **Numbers (`1–20` / `20–1`)** or **Letters (`A–T` / `T–A`)** mode with a segmented mode toggle and solve-time tracking.
 2. **Morning Ritual Scheduling (Wake Window)**
    - Configure a daily morning window (e.g., `06:30–08:30`). During this window, MorningShield automatically locks into riddle mode until solved for the day (`YYYY-MM-DD`), persisted synchronously via `react-native-mmkv` + `zustand`.
-3. **Distraction App Blocker (Android Optional Enhancement)**
+3. **Daily Solve-Time History & Calendar**
+   - Tracks fastest completion time per challenge per day (`solveTimes` stored locally in MMKV), shows completion speed comparisons against personal bests (`SolveTimeBadge`), surfaces `Best` badges on Home cards, and includes an interactive monthly **Solve History** calendar (`src/app/history.tsx`) for browsing each challenge's history.
+4. **Distraction App Blocker (Android Optional Enhancement)**
    - Uses `SYSTEM_ALERT_WINDOW` and `PACKAGE_USAGE_STATS` on Android to detect launches of distracting apps (Instagram, TikTok, YouTube, etc.) during an active, unsolved morning window and bring the riddle screen to the foreground.
    - On iOS, runs in standalone morning-ritual mode (schedule, local notifications, hardware riddles) without requiring paid `FamilyControls` entitlements.
 
@@ -38,26 +41,33 @@ Instead of passively dismissing an alarm and opening social media in bed, users 
 ```text
 src/
 ├── app/
-│   ├── _layout.tsx             # Root Stack layout + GestureHandlerRootView + morning lock guard
-│   ├── index.tsx               # Home dashboard (lock status, active window, challenge cards)
+│   ├── _layout.tsx             # Root Stack layout + morning lock guard + notification deep-linking
+│   ├── index.tsx               # Home dashboard (lock status, challenge cards, best-time pills)
+│   ├── history.tsx             # Interactive Solve History calendar modal per challenge
 │   ├── settings.tsx            # Persisted preferences modal (window, challenge, reminders, apps)
 │   └── riddle/
 │       ├── _layout.tsx         # Fullscreen modal layout (gestureEnabled: false, Android back guard)
 │       ├── ice-cat.tsx         # Riddle 1: Break the Ice Cat
 │       ├── gyro-maze.tsx       # Riddle 2: Gyroscope Maze (placeholder — #3)
-│       └── color-match.tsx     # Riddle 3: Color Match
+│       ├── color-match.tsx     # Riddle 3: Color Match
+│       └── sequence-tap.tsx    # Riddle 4: Sequence Tap (Numbers 1–20 & Letters A–T)
 ├── components/
 │   ├── IceCatIllustration.tsx  # Skia vector cat with frozen/thawing/freed states
 │   ├── IceOverlayCanvas.tsx    # Skia crack & frost rendering layer
+│   ├── SolveHistoryCalendar.tsx # Monthly Monday–Sunday solve-time calendar grid
+│   ├── SolveTimeBadge.tsx      # Completion speed & personal-best comparison badge
 │   ├── TimePickerModal.tsx     # Custom 24h hour/minute picker modal
 │   └── color-match-camera.tsx  # Expo Camera pixel sampler & permission UI
+├── constants/
+│   └── riddles.ts              # Shared challenge catalog (routes, icons, colors, metadata)
 ├── hooks/
 │   ├── use-color-calculations.ts # Complementary HSL generator & similarity scorer
-│   └── useShakeDetector.ts     # Accelerometer magnitude hook
+│   ├── useShakeDetector.ts     # Accelerometer magnitude hook
+│   └── useSolveTimer.ts        # Monotonic challenge completion timer hook
 ├── store/
-│   └── useMorningStore.ts      # Zustand + MMKV store (with in-memory fallback)
+│   └── useMorningStore.ts      # Zustand + MMKV store + solve-time history selectors
 └── utils/
-    └── notifications.ts        # Daily wake-up notification scheduler
+    └── notifications.ts        # Daily wake-up notification scheduler & response matcher
 ```
 
 ---
