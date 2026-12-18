@@ -52,9 +52,8 @@ Select your connected iPhone when prompted (or pass its name/UDID via `--device 
 ### Testing Notifications on Your Physical iPhone
 MorningShield schedules **on-device local daily reminders** via `UNUserNotificationCenter` (`expo-notifications`), so notifications work on a physical iPhone even with a free Personal Apple ID (remote APNs pushes are intentionally disabled via `enableRemoteNotifications: false` so Personal Team signing works without a paid Apple Developer membership):
 1. Connect your unlocked iPhone via USB (with **Developer Mode** turned on) and run a Release or Development build (`npx expo run:ios --configuration Release --device`).
-2. Open **MorningShield → Settings**, toggle **Wake-Up Reminders** OFF → ON to trigger the system notification permission prompt, and tap **Allow** (Settings only requests permission interactively on toggle, not silently at app launch).
-3. If you already solved a challenge earlier today, tap **Reset Today's Completion** in Settings (deep-linking on notification tap only launches a challenge when today isn't solved yet).
-4. Temporarily set **Starts at** to 1–2 minutes from now using the minute-by-minute time picker, tap **Done**, and background or lock the iPhone — the local notification banner fires at that minute, and tapping it opens the active challenge directly.
+2. **Instant 5-second test (recommended):** Open **MorningShield → Settings**, choose a **Test deep-link target** (`Active` or a specific exercise like `Ice Cat`, `Gyro Maze`, `Color Match`, or `Sequence Tap`), tap **Send Test Reminder (5s)** (allowing notifications if prompted), and background or lock your phone — the banner fires in 5 seconds, and tapping it deep-links directly into the chosen exercise (even if today is already marked solved).
+3. **Full daily schedule test:** Toggle **Wake-Up Reminders** OFF → ON to verify daily scheduling, tap **Reset Today's Completion** if today is already solved, temporarily set **Starts at** to 1–2 minutes from now using the minute-by-minute time picker, tap **Done**, and background or lock the iPhone — the local daily notification fires at that minute and opens your active challenge on tap.
 
 ---
 

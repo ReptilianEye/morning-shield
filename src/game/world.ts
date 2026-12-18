@@ -175,18 +175,19 @@ export function useWorldImage(world: World, images: Images, tileSize: number, ex
       for (let x = 0; x < row.length; x++) {
         const tile = row[x];
         const xView = x * tileSize;
-        const image = images[tile.proto.image];
+        const tileImage = images[tile.proto.image];
+        if (!tileImage) continue;
         const srcRect = rect(0, 0, tileSize, tileSize);
         const dstRect = rect(xView, yView, tileSize, tileSize);
         if (!tile.proto.wall && exclude) continue;
-        canvas.drawImageRect(image, srcRect, dstRect, paint);
+        canvas.drawImageRect(tileImage, srcRect, dstRect, paint);
       }
     }
     surface.flush();
     const snapshot = surface.makeImageSnapshot();
     surface.dispose()
     return snapshot;
-  }, []);
+  }, [world, images, tileSize, exclude]);
 
   return image;
 }
