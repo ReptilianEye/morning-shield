@@ -9,6 +9,7 @@ import type { SFSymbol } from 'sf-symbols-typescript';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { TimePickerModal } from '@/components/TimePickerModal';
+import { CHALLENGE_BY_ID, CHALLENGE_CATALOG } from '@/constants/riddles';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -16,10 +17,11 @@ import {
   getLocalDateKey,
   GUARDED_APP_OPTIONS,
   RiddleChoice,
+  RiddleId,
   useMorningStore,
   WakeWindow,
 } from '@/store/useMorningStore';
-import { syncWakeUpNotification } from '@/utils/notifications';
+import { scheduleTestWakeUpNotification, syncWakeUpNotification } from '@/utils/notifications';
 
 interface ChallengeOption {
   id: RiddleChoice;
@@ -124,6 +126,9 @@ export default function SettingsDialogScreen() {
 
   const [pickerTarget, setPickerTarget] = useState<'start' | 'end' | null>(null);
   const [reminderStatusNote, setReminderStatusNote] = useState<string | null>(null);
+  const [testReminderNote, setTestReminderNote] = useState<string | null>(null);
+  const [testTargetRiddle, setTestTargetRiddle] = useState<'active' | RiddleId>('active');
+  const [isSchedulingTest, setIsSchedulingTest] = useState(false);
 
   const solvedToday = lastSolvedDate === getLocalDateKey();
 
@@ -173,6 +178,51 @@ export default function SettingsDialogScreen() {
     },
     [setNotificationsEnabled, shieldEnabled, wakeWindow]
   );
+
+  const handleSendTestReminder = useCallback(async () => {
+    Haptics.selectionAsync().catch(() => {});
+    if (isSchedulingTest) return;
+
+    setIsSchedulingTest(true);
+    try {
+      const targetRiddleId = testTargetRiddle === 'active' ? undefined : testTargetRiddle;
+      const result = await scheduleTestWakeUpNotification({
+        delaySeconds: 5,
+        riddleId: targetRiddleId,
+      });
+      if (result.scheduled) {
+        setTestReminderNote(
+          targetRiddleId
+            ? `Test reminder for ${CHALLENGE_BY_ID[targetRiddleId].title} fires in 5s — background or lock your phone now.`
+            : 'Test reminder fires in 5s — background or lock your phone now.'
+        );
+        if (notificationsEnabled && shieldEnabled && !reminderStatusNote) {
+          const syncResult = await syncWakeUpNotification({
+            notificationsEnabled,
+            shieldEnabled,
+            wakeWindow,
+            requestPermissionIfNeeded: false,
+          });
+          if (syncResult.scheduled && syncResult.scheduledTimeLabel) {
+            setReminderStatusNote(`Daily reminder scheduled for ${syncResult.scheduledTimeLabel}`);
+          }
+        }
+      } else if (result.permissionStatus === 'denied') {
+        setTestReminderNote('Notifications are blocked in system settings.');
+      } else {
+        setTestReminderNote('Could not schedule a test notification on this device.');
+      }
+    } finally {
+      setIsSchedulingTest(false);
+    }
+  }, [
+    isSchedulingTest,
+    notificationsEnabled,
+    reminderStatusNote,
+    shieldEnabled,
+    testTargetRiddle,
+    wakeWindow,
+  ]);
 
   return (
     <ThemedView style={styles.container}>
@@ -519,6 +569,118 @@ export default function SettingsDialogScreen() {
                 />
               </View>
 
+              <View style={styles.testReminderWrap}>
+                <View style={styles.testTargetHeader}>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Test deep-link target
+                  </ThemedText>
+                  <ThemedText type="small" themeColor="accent" style={styles.testTargetRoute}>
+                    {testTargetRiddle === 'active'
+                      ? 'Active challenge'
+                      : CHALLENGE_BY_ID[testTargetRiddle].href}
+                  </ThemedText>
+                </View>
+
+                <View style={styles.testTargetRow}>
+                  <Pressable
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: testTargetRiddle === 'active' }}
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      setTestTargetRiddle('active');
+                    }}
+                    style={({ pressed }) => [
+                      styles.presetChip,
+                      {
+                        backgroundColor:
+                          testTargetRiddle === 'active'
+                            ? theme.accentSoft
+                            : theme.backgroundSelected,
+                        borderColor: testTargetRiddle === 'active' ? theme.accent : 'transparent',
+                      },
+                      pressed && styles.pressed,
+                    ]}>
+                    <ThemedText
+                      type="small"
+                      style={[
+                        styles.presetChipText,
+                        {
+                          color:
+                            testTargetRiddle === 'active' ? theme.accent : theme.textSecondary,
+                        },
+                      ]}>
+                      Active
+                    </ThemedText>
+                  </Pressable>
+
+                  {CHALLENGE_CATALOG.map((challenge) => {
+                    const active = testTargetRiddle === challenge.id;
+                    return (
+                      <Pressable
+                        key={challenge.id}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: active }}
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setTestTargetRiddle(challenge.id);
+                        }}
+                        style={({ pressed }) => [
+                          styles.presetChip,
+                          {
+                            backgroundColor: active
+                              ? theme.accentSoft
+                              : theme.backgroundSelected,
+                            borderColor: active ? theme.accent : 'transparent',
+                          },
+                          pressed && styles.pressed,
+                        ]}>
+                        <ThemedText
+                          type="small"
+                          style={[
+                            styles.presetChipText,
+                            { color: active ? theme.accent : theme.textSecondary },
+                          ]}>
+                          {challenge.shortTitle}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Send test reminder in 5 seconds"
+                  disabled={isSchedulingTest}
+                  onPress={handleSendTestReminder}
+                  style={({ pressed }) => [
+                    styles.testReminderBtn,
+                    {
+                      backgroundColor: theme.accentSoft,
+                      borderColor: theme.accent,
+                    },
+                    (pressed || isSchedulingTest) && styles.pressed,
+                  ]}>
+                  <SymbolView
+                    name={{ ios: 'bell.badge.fill' }}
+                    size={14}
+                    tintColor={theme.accent}
+                    fallback={<ThemedText>🔔</ThemedText>}
+                  />
+                  <ThemedText type="smallBold" style={{ color: theme.accent }}>
+                    {isSchedulingTest
+                      ? 'Scheduling...'
+                      : testTargetRiddle === 'active'
+                        ? 'Send Test Reminder (5s)'
+                        : `Send Test: ${CHALLENGE_BY_ID[testTargetRiddle].shortTitle} (5s)`}
+                  </ThemedText>
+                </Pressable>
+                {testReminderNote && (
+                  <ThemedText type="small" themeColor="textSecondary" style={styles.testReminderNote}>
+                    {testReminderNote}
+                  </ThemedText>
+                )}
+              </View>
+
               <View style={[styles.divider, { backgroundColor: theme.border }]} />
 
               <View style={styles.appsBlock}>
@@ -763,6 +925,39 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     marginTop: 2,
+  },
+  testReminderWrap: {
+    gap: 8,
+  },
+  testTargetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  testTargetRoute: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+  },
+  testTargetRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  testReminderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  testReminderNote: {
+    fontSize: 12,
+    lineHeight: 16,
   },
   presetRow: {
     flexDirection: 'row',

@@ -7,6 +7,7 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router/react-naviga
 import * as SplashScreen from 'expo-splash-screen';
 
 import {
+  ActiveRiddleRoute,
   getLocalDateKey,
   isWithinWakeWindow,
   resolveActiveRiddleRoute,
@@ -14,7 +15,9 @@ import {
 } from '@/store/useMorningStore';
 import {
   configureNotificationHandler,
+  getNotificationTargetRoute,
   isMorningReminderResponse,
+  isTestMorningReminderResponse,
   syncWakeUpNotification,
 } from '@/utils/notifications';
 
@@ -45,14 +48,32 @@ export default function RootLayout() {
     SplashScreen.hideAsync();
   }, []);
 
-  const navigateToActiveRiddle = useCallback((now: Date = new Date()) => {
-    if (pathnameRef.current.startsWith('/riddle/') || isNavigatingToRiddleRef.current) {
-      return;
-    }
-    const { selectedRiddle: currentRiddle } = useMorningStore.getState();
-    isNavigatingToRiddleRef.current = true;
-    router.push(resolveActiveRiddleRoute(currentRiddle, now));
-  }, []);
+  const navigateToActiveRiddle = useCallback(
+    (now: Date = new Date(), explicitRoute?: ActiveRiddleRoute | null) => {
+      if (isNavigatingToRiddleRef.current) {
+        return;
+      }
+      if (explicitRoute) {
+        if (pathnameRef.current === explicitRoute) {
+          return;
+        }
+        isNavigatingToRiddleRef.current = true;
+        if (pathnameRef.current.startsWith('/riddle/')) {
+          router.replace(explicitRoute);
+        } else {
+          router.push(explicitRoute);
+        }
+        return;
+      }
+      if (pathnameRef.current.startsWith('/riddle/')) {
+        return;
+      }
+      const { selectedRiddle: currentRiddle } = useMorningStore.getState();
+      isNavigatingToRiddleRef.current = true;
+      router.push(resolveActiveRiddleRoute(currentRiddle, now));
+    },
+    []
+  );
 
   const handleNotificationResponse = useCallback(
     (response: Notifications.NotificationResponse) => {
@@ -73,12 +94,15 @@ export default function RootLayout() {
       }
 
       const now = new Date();
+      const targetRoute = getNotificationTargetRoute(response);
+      const isTestReminder = isTestMorningReminderResponse(response);
       const { lastSolvedDate: currentLastSolvedDate } = useMorningStore.getState();
-      if (currentLastSolvedDate === getLocalDateKey(now)) {
+
+      if (!isTestReminder && !targetRoute && currentLastSolvedDate === getLocalDateKey(now)) {
         return;
       }
 
-      navigateToActiveRiddle(now);
+      navigateToActiveRiddle(now, targetRoute);
     },
     [navigateToActiveRiddle]
   );
