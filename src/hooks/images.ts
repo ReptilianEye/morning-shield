@@ -5,40 +5,49 @@ import { ImageSource, Image as RnImage } from "react-native";
 export type ImageSources = { [k: string]: ImageSource };
 export type Images = { [k: string]: SkImage };
 
-export function useImages(sources: ImageSources) {
-  const entries = Object.entries(sources);
-  const total = entries.length;
-  const [ready, setReady] = useState(0);
-  const [error, setError] = useState<string>();
-  const [images, setImages] = useState<Images>({});
+async function loadImage(source: ImageSource) {
+  const asset = RnImage.resolveAssetSource(source);
+  if (!asset) return null;
+  const data = await Skia.Data.fromURI(asset.uri);
+  return Skia.Image.MakeImageFromEncoded(data);
+}
 
-  const loadImage = async (source: ImageSource) => {
-    const asset = RnImage.resolveAssetSource(source);
-    if (!asset) return null;
-    const data = await Skia.Data.fromURI(asset.uri);
-    return Skia.Image.MakeImageFromEncoded(data);
-  };
+export function useImages(sources: ImageSources) {
+  const total = Object.keys(sources).length;
+  const [state, setState] = useState<{
+    sources: ImageSources;
+    ready: number;
+    error?: string;
+    images: Images;
+  }>({
+    sources,
+    ready: 0,
+    images: {},
+  });
 
   useEffect(() => {
     let cancelled = false;
-    setReady(0);
-    setError(undefined);
-    setImages({});
+    const entries = Object.entries(sources);
 
     const fetchAll = async () => {
-      for (const entry of entries) {
-        if (cancelled) break;
-        const [key, source] = entry;
-        console.log("load: " + key);
+      let loaded: Images = {};
+      let count = 0;
+      for (const [key, source] of entries) {
+        if (cancelled) return;
         const image = await loadImage(source);
+        if (cancelled) return;
         if (image) {
-          setImages((prevImages) => ({
-            ...prevImages, [key]: image
-          }));
-          setReady((prevReady) => prevReady + 1);
+          loaded = { ...loaded, [key]: image };
+          count += 1;
+          setState({ sources, ready: count, images: loaded });
         } else {
-          setError(source.toString());
-          break;
+          setState({
+            sources,
+            ready: count,
+            error: source.toString(),
+            images: loaded,
+          });
+          return;
         }
       }
     };
@@ -46,8 +55,14 @@ export function useImages(sources: ImageSources) {
     fetchAll();
     return () => {
       cancelled = true;
-    }
+    };
   }, [sources]);
 
-  return { total, ready, error, images }
+  const isCurrent = state.sources === sources;
+  return {
+    total,
+    ready: isCurrent ? state.ready : 0,
+    error: isCurrent ? state.error : undefined,
+    images: isCurrent ? state.images : {},
+  };
 }

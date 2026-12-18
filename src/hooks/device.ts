@@ -1,4 +1,3 @@
-import { EventSubscription } from "expo";
 import { Accelerometer } from "expo-sensors";
 import { useEffect, useState } from "react";
 
@@ -7,42 +6,38 @@ export type Motion = { x: number, y: number, z: number };
 export function useDeviceAccelorometer(ms: number) {
   const [available, setAvailable] = useState<boolean>();
   const [granted, setGranted] = useState<boolean>();
-
-  const check = async () => {
-    const response = await Accelerometer.isAvailableAsync();
-    setAvailable(response);
-  };
-
-  const request = async () => {
-    const response = await Accelerometer.requestPermissionsAsync();
-    setGranted(response.granted);
-  };
-
-  useEffect(() => {
-    request();
-    check();
-    return () => {
-      setAvailable(undefined);
-      setGranted(undefined);
-    }
-  }, []);
-
   const [motion, setMotion] = useState<Motion>({ x: 0, y: 0, z: 0 });
-  const [subscription, setSubscription] = useState<EventSubscription>();
-
-  const rate = (ms: number) => Accelerometer.setUpdateInterval(ms);
-
-  const subscribe = () => Accelerometer.addListener((acceleration) => {
-    setMotion(acceleration);
-  });
 
   useEffect(() => {
-    rate(ms);
-    setSubscription(subscribe());
-    return subscription?.remove;
+    let cancelled = false;
+
+    const init = async () => {
+      const [permission, isAvailable] = await Promise.all([
+        Accelerometer.requestPermissionsAsync(),
+        Accelerometer.isAvailableAsync(),
+      ]);
+      if (cancelled) return;
+      setGranted(permission.granted);
+      setAvailable(isAvailable);
+    };
+
+    init();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  return { available, granted, motion }
+  useEffect(() => {
+    Accelerometer.setUpdateInterval(ms);
+    const subscription = Accelerometer.addListener((acceleration) => {
+      setMotion(acceleration);
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [ms]);
+
+  return { available, granted, motion };
 }
 
 export function median<T>(samples: T[], order?: (a: T, b: T) => boolean): T {
