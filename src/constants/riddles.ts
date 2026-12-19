@@ -68,6 +68,19 @@ export const CHALLENGE_CATALOG: ChallengeMetadata[] = [
     tint: '#0D9488',
     badgeBg: 'rgba(13, 148, 136, 0.14)',
   },
+  {
+    id: 'blow-up-a-balloon',
+    href: '/riddle/blow-up-a-balloon',
+    title: 'Blow up a ballon',
+    shortTitle: 'Blow up a ballon',
+    description:
+      'Take a deep breath do blow up a balloon and keep it inflated. Make sure not to pop it up.',
+    tags: ['Microphone', 'Carefully'],
+    symbol: 'waveform',
+    fallbackEmoji: '🎈',
+    tint: '#e4a932',
+    badgeBg: 'rgba(211, 105, 48, 0.3)',
+  },
 ];
 
 export const CHALLENGE_BY_ID: Record<RiddleId, ChallengeMetadata> = {
@@ -75,4 +88,5 @@ export const CHALLENGE_BY_ID: Record<RiddleId, ChallengeMetadata> = {
   'gyro-maze': CHALLENGE_CATALOG[1],
   'color-match': CHALLENGE_CATALOG[2],
   'sequence-tap': CHALLENGE_CATALOG[3],
+  'blow-up-a-balloon': CHALLENGE_CATALOG[4],
 };

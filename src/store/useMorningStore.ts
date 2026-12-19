@@ -1,8 +1,8 @@
+import { createMMKV } from 'react-native-mmkv';
 import { create } from 'zustand';
 import { createJSONStorage, persist, StateStorage } from 'zustand/middleware';
-import { createMMKV } from 'react-native-mmkv';
 
-export type RiddleId = 'ice-cat' | 'gyro-maze' | 'color-match' | 'sequence-tap';
+export type RiddleId = 'ice-cat' | 'gyro-maze' | 'color-match' | 'sequence-tap' | 'blow-up-a-balloon';
 export type RiddleChoice = RiddleId | 'random';
 
 export type DailySolveTimes = Record<string, Partial<Record<RiddleId, number>>>;
@@ -342,7 +342,8 @@ export type ActiveRiddleRoute =
   | '/riddle/ice-cat'
   | '/riddle/color-match'
   | '/riddle/sequence-tap'
-  | '/riddle/gyro-maze';
+  | '/riddle/gyro-maze'
+  | '/riddle/blow-up-a-balloon';
 
 /**
  * Resolves the target challenge route for automatic morning lock redirects.
