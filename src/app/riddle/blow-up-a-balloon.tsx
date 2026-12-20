@@ -1,12 +1,15 @@
 import RiddleTemplate from "@/components/riddle-template";
+import ThemedPressable from "@/components/themed-pressable";
 import { ThemedText } from "@/components/themed-text";
 import Balloon from "@/components/ui/Balloon";
 import { useBlowDetector } from "@/hooks/use-blow-detector";
 import { useTheme } from '@/hooks/use-theme';
 import { getLocalDateKey, isWithinWakeWindow, useMorningStore } from "@/store/useMorningStore";
+import * as Haptics from 'expo-haptics';
 import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { Platform, Text, Vibration, View } from "react-native";
+import Animated, { FadeIn } from 'react-native-reanimated';
 
 const riddleHeaderData = {
   topBarHeader: 'CHALLENGE 5',
@@ -14,9 +17,14 @@ const riddleHeaderData = {
   subtitle: 'Take a deep breath do blow up a balloon and keep it inflated. Make sure not to pop it up.'
 }
 
-const READY_STATUS = "Blow up a balloon above the threshold";
-const POPPED_STATUS = "Balloon popped! Try again.";
-const SUCCESS_STATUS = "You made it! Balloon is inflated.";
+type STATES = 'ready' | 'popped' | 'success' | 'holding';
+
+const stateToStatus: Record<STATES, string> = {
+  'ready': "Blow up a balloon above the threshold",
+  'popped': "Balloon popped! Try again.",
+  'success': "You made it! Balloon is inflated.",
+  'holding': ""
+};
 
 const PASS_LEVEL = 0.7;
 const COUNTDOWN_SECONDS = 5;
@@ -38,6 +46,15 @@ function stepBalloon(
   return { volume: nextVolumeConstrained, radius, popped: nextVolume > 1 };
 }
 
+function triggerExplosionVibration() {
+  if (Platform.OS === 'android') {
+    Vibration.vibrate([0, 120, 40, 220]);
+  } else {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    setTimeout(() => { void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error); }, 80);
+  }
+}
+
 export default function BlowUpABalloonRiddleScreen() {
   const theme = useTheme();
 
@@ -50,7 +67,8 @@ export default function BlowUpABalloonRiddleScreen() {
   const { levelRef: micLevel, error, startListening, stopListening } = useBlowDetector();
 
   const endTimeRef = useRef<number | null>(null);
-  const [status, setStatus] = useState(READY_STATUS);
+  const [state, setState] = useState<STATES>('ready');
+  const timeLeftRefForCounter = useRef(0.0);
   const [gameFinished, setGameFinished] = useState(false);
   const poppedRef = useRef(false);
   const [radius, setRadius] = useState(0);
@@ -66,12 +84,12 @@ export default function BlowUpABalloonRiddleScreen() {
     setGameFinished(false);
   }, []);
 
-  const finishGame = useCallback((message: string, solved = false) => {
+  const finishGame = useCallback((newState: STATES, solved = false) => {
     if (gameFinished) return;
     setGameFinished(true);
     clearCountdown();
     void stopListening();
-    setStatus(message);
+    setState(newState);
     setGameFinished(true);
     if (solved) markRiddleSolved();
   }, [clearCountdown, markRiddleSolved, stopListening]);
@@ -81,7 +99,7 @@ export default function BlowUpABalloonRiddleScreen() {
     setGameFinished(false);
     clearCountdown();
     setBalloonStats({ volume: 0, radius: 0 });
-    setStatus(READY_STATUS);
+    setState('ready');
     setGameFinished(false);
 
     void startListening();
@@ -89,6 +107,7 @@ export default function BlowUpABalloonRiddleScreen() {
 
   useEffect(() => {
     startGame();
+    poppedRef.current = true;
     return () => {
       setGameFinished(true);
       void stopListening();
@@ -121,7 +140,7 @@ export default function BlowUpABalloonRiddleScreen() {
   useEffect(() => {
     if (gameFinished || !aboveThreshold) {
       endTimeRef.current = null;
-      if (!gameFinished) setStatus(READY_STATUS);
+      if (!gameFinished) setState('ready');
       return;
     }
     const endTime = Date.now() + COUNTDOWN_SECONDS * 1000;
@@ -129,9 +148,18 @@ export default function BlowUpABalloonRiddleScreen() {
 
     const tick = () => {
       const left = Math.max(0, endTime - Date.now());
-      if (left <= 0) finishGame(SUCCESS_STATUS, true);
-      else if (poppedRef.current) finishGame(POPPED_STATUS);
-      else setStatus(`Keep for: ${(left / 1000).toFixed(1)} seconds more.`);
+      if (left <= 0) {
+        finishGame('success', true);
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      }
+      else if (poppedRef.current) {
+        finishGame('popped');
+        triggerExplosionVibration();
+      }
+      else {
+        setState('holding');
+        timeLeftRefForCounter.current = left;
+      }
     };
 
     tick();
@@ -145,7 +173,7 @@ export default function BlowUpABalloonRiddleScreen() {
         <View style={{ position: "absolute", top: 0, zIndex: 1, width: "100%", padding: 8 }}>
           {error ? <ThemedText>{error}</ThemedText> : null}
         </View>
-        <View style={{ position: "absolute", left: 4, zIndex: 1, display: "flex", gap: 16, alignItems: "center" }}>
+        <View style={{ position: "absolute", left: 8, zIndex: 1, display: "flex", gap: 16, alignItems: "center" }}>
           <View style={{ borderWidth: 2, borderColor: theme.text, width: 50, height: 300, justifyContent: "flex-end", borderRadius: 16, overflow: "hidden" }}>
             <View style={{ backgroundImage: 'linear-gradient(0deg, #00c889, #80d93c, #FFEB3B, #FF9800, #F44336, #7c241d)', width: "100%", height: "100%" }}>
               <View style={{ backgroundColor: theme.card, width: "100%", height: `${(1 - micLevel.current) * 100}%` }} />
@@ -157,7 +185,7 @@ export default function BlowUpABalloonRiddleScreen() {
             tintColor={theme.text}
           />
         </View>
-        <View style={{ position: "absolute", right: 4, zIndex: 1, display: "flex", gap: 16, alignItems: "center" }}>
+        <View style={{ position: "absolute", right: 8, zIndex: 1, display: "flex", gap: 16, alignItems: "center" }}>
           <View style={{ borderWidth: 2, borderColor: theme.text, width: 50, height: 300, justifyContent: "flex-end", position: "relative", borderRadius: 16, overflow: "hidden" }}>
             <View style={{ backgroundImage: 'linear-gradient(0deg, #00C853, #FFEB3B, #FF9800, #F44336)', width: "100%", height: "100%" }}>
               <View style={{ backgroundColor: theme.card, width: "100%", height: `${(1 - radius) * 100}%` }} />
@@ -170,14 +198,31 @@ export default function BlowUpABalloonRiddleScreen() {
             tintColor={theme.text}
           />
         </View>
-        {status !== null &&
-          <View style={{ position: "absolute", bottom: 16, zIndex: 1, width: "100%", paddingHorizontal: 16 }}>
-            <ThemedText type="title" style={{ textAlign: "center" }}>
-              {status}
-            </ThemedText>
-          </View>
-        }
+        <View style={{ position: "absolute", bottom: 32, zIndex: 1, width: "100%", paddingHorizontal: 16 }}>
+          <ThemedText type="title" style={{ textAlign: "center" }}>
+            {state !== 'holding' ? stateToStatus[state] :
+              <>Keep for: <Text style={{ fontSize: 48, color: theme.primary }}>{(timeLeftRefForCounter.current / 1000).toFixed(1)}</Text> seconds more.</>
+            }
+          </ThemedText>
+        </View>
         <Balloon progress={radius} bursted={poppedRef.current} />
+        {poppedRef.current &&
+          <Animated.View entering={FadeIn.delay(500).duration(1000)}
+            style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", zIndex: 1 }}>
+            <ThemedPressable
+              accessibilityRole="button"
+              accessibilityLabel="Get another balloon"
+              onPress={startGame} style={{}}>
+              <SymbolView
+                name={{ ios: 'arrow.counterclockwise' }}
+                size={80}
+                tintColor={theme.text}
+                fallback={<Text style={{ fontSize: 80, color: theme.text, lineHeight: 70, marginBottom: 16 }}>↻</Text>}
+              />
+              <ThemedText type="default">Try again!</ThemedText>
+            </ThemedPressable>
+          </Animated.View>
+        }
       </View>
     </RiddleTemplate>
   )
