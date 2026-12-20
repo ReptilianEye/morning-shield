@@ -40,12 +40,12 @@ function stepBalloon(
   blowForce: number,
   dt: number,
 ): { volume: number; radius: number, popped: boolean } {
-  const elasticityFactor = 0.3 + 2 * currentVolume * (1 - currentVolume);
+  const elasticityFactor = 0.3 + 2 * currentVolume * (1.4 - currentVolume);
   const inflate = balloonOpt.K_IN * Math.pow(blowForce, 1.2) * elasticityFactor;
   const deflate = currentVolume > 0 ? balloonOpt.K_OUT * currentVolume + balloonOpt.C_MIN : 0;
   const nextVolume = currentVolume + (inflate - deflate) * dt;
   const nextVolumeConstrained = Math.max(0, Math.min(1, nextVolume));
-  const radius = Math.cbrt(nextVolumeConstrained);
+  const radius = nextVolumeConstrained * (2 - nextVolumeConstrained)
   return { volume: nextVolumeConstrained, radius, popped: nextVolume > 1 };
 }
 
@@ -81,11 +81,13 @@ export default function BlowUpABalloonRiddleScreen() {
   const [popped, setPopped] = useState(false);
   const [radius, setRadius] = useState(0);
   const volumeRef = useRef(0);
+  const [volume, setVolume] = useState(0);
   const balloonY = useSharedValue(0);
   const balloonFlightStyle = useAnimatedStyle(() => ({ transform: [{ translateY: balloonY.get() }] }));
 
   const setBalloonStats = useCallback(({ volume, radius }: { volume: number, radius: number }) => {
     volumeRef.current = volume;
+    setVolume(volume);
     setRadius(radius);
   }, []);
 
@@ -144,7 +146,7 @@ export default function BlowUpABalloonRiddleScreen() {
   }, [gameFinished, micLevel, setBalloonStats]);
 
 
-  const aboveThreshold = radius >= PASS_LEVEL;
+  const aboveThreshold = volume >= PASS_LEVEL;
   const visibleState = state === 'holding' && !aboveThreshold && !gameFinished ? 'ready' : state;
 
   // For counting time updating status
@@ -254,7 +256,7 @@ export default function BlowUpABalloonRiddleScreen() {
         <View style={{ position: "absolute", right: 8, zIndex: 2, display: "flex", gap: 16, alignItems: "center" }}>
           <View style={{ borderWidth: 2, borderColor: theme.textSecondary, width: 50, height: 300, justifyContent: "flex-end", position: "relative", borderRadius: 16, overflow: "hidden" }}>
             <View style={{ backgroundImage: 'linear-gradient(0deg, #00C853, #FFEB3B, #FF9800, #F44336)', width: "100%", height: "100%" }}>
-              <View style={{ backgroundColor: theme.card, width: "100%", height: `${(1 - radius) * 100}%` }} />
+              <View style={{ backgroundColor: theme.card, width: "100%", height: `${(1 - volume) * 100}%` }} />
             </View>
             <View style={{ position: "absolute", backgroundColor: theme.primary + "40", width: "100%", height: `${(1 - PASS_LEVEL) * 100}%`, top: 0, borderBottomColor: theme.primary, borderBottomWidth: 2 }} />
           </View>
