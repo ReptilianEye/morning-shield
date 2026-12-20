@@ -76,9 +76,9 @@ export default function BlowUpABalloonRiddleScreen() {
 
   const endTimeRef = useRef<number | null>(null);
   const [state, setState] = useState<STATES>('ready');
-  const timeLeftRefForCounter = useRef(0.0);
+  const [timeLeftMs, setTimeLeftMs] = useState(0);
   const [gameFinished, setGameFinished] = useState(false);
-  const poppedRef = useRef(false);
+  const [popped, setPopped] = useState(false);
   const [radius, setRadius] = useState(0);
   const volumeRef = useRef(0);
   const balloonY = useSharedValue(0);
@@ -91,7 +91,6 @@ export default function BlowUpABalloonRiddleScreen() {
 
   const clearCountdown = useCallback(() => {
     endTimeRef.current = null;
-    setGameFinished(false);
   }, []);
 
   const finishGame = useCallback((newState: STATES, solved = false) => {
@@ -100,32 +99,30 @@ export default function BlowUpABalloonRiddleScreen() {
     clearCountdown();
     void stopListening();
     setState(newState);
-    setGameFinished(true);
     if (solved) {
       markRiddleSolved();
       completeSolve();
     }
-  }, [clearCountdown, markRiddleSolved, stopListening]);
+  }, [clearCountdown, completeSolve, gameFinished, markRiddleSolved, stopListening]);
 
   const startGame = useCallback(() => {
-    poppedRef.current = false;
+    setPopped(false);
+    setTimeLeftMs(0);
     balloonY.set(0);
     setGameFinished(false);
     clearCountdown();
     setBalloonStats({ volume: 0, radius: 0 });
     setState('ready');
-    setGameFinished(false);
     void startListening();
     resetTimer();
-  }, [balloonY, clearCountdown, startListening]);
+  }, [balloonY, clearCountdown, resetTimer, setBalloonStats, startListening]);
 
   useEffect(() => {
-    startGame();
+    void startListening();
     return () => {
-      setGameFinished(true);
       void stopListening();
     };
-  }, [startGame, stopListening]);
+  }, [startListening, stopListening]);
 
   // For visual effect of inflating a balloon
   useEffect(() => {
@@ -139,21 +136,21 @@ export default function BlowUpABalloonRiddleScreen() {
       const next = stepBalloon(volumeRef.current, micLevel.current, dt);
       setBalloonStats(next);
       if (next.popped) {
-        poppedRef.current = true;
+        setPopped(true);
         clearInterval(intervalId);
       }
     }, 15);
     return () => clearInterval(intervalId);
-  }, [gameFinished, finishGame]);
+  }, [gameFinished, micLevel, setBalloonStats]);
 
 
   const aboveThreshold = radius >= PASS_LEVEL;
+  const visibleState = state === 'holding' && !aboveThreshold && !gameFinished ? 'ready' : state;
 
   // For counting time updating status
   useEffect(() => {
     if (gameFinished || !aboveThreshold) {
       endTimeRef.current = null;
-      if (!gameFinished) setState('ready');
       return;
     }
     const endTime = Date.now() + COUNTDOWN_SECONDS * 1000;
@@ -165,20 +162,20 @@ export default function BlowUpABalloonRiddleScreen() {
         finishGame('success', true);
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       }
-      else if (poppedRef.current) {
+      else if (popped) {
         finishGame('popped');
         triggerExplosionVibration();
       }
       else {
         setState('holding');
-        timeLeftRefForCounter.current = left;
+        setTimeLeftMs(left);
       }
     };
 
     tick();
     const intervalId = setInterval(tick, 100);
     return () => clearInterval(intervalId);
-  }, [aboveThreshold, gameFinished, finishGame]);
+  }, [aboveThreshold, gameFinished, finishGame, popped]);
 
   useEffect(() => {
     if (!gameFinished || state !== 'success' || reducedMotion) return;
@@ -269,15 +266,15 @@ export default function BlowUpABalloonRiddleScreen() {
         </View>
         <View style={{ position: "absolute", bottom: 32, zIndex: 2, width: "100%", paddingHorizontal: 16 }}>
           <ThemedText type="title" style={{ textAlign: "center" }}>
-            {state !== 'holding' ? stateToStatus[state] :
-              <>Keep for: <Text style={{ fontSize: 48, color: theme.primary }}>{(timeLeftRefForCounter.current / 1000).toFixed(1)}</Text> seconds more.</>
+            {visibleState !== 'holding' ? stateToStatus[visibleState] :
+              <>Keep for: <Text style={{ fontSize: 48, color: theme.primary }}>{(timeLeftMs / 1000).toFixed(1)}</Text> seconds more.</>
             }
           </ThemedText>
         </View>
         <Animated.View style={[{ zIndex: 1 }, balloonFlightStyle]}>
-          <Balloon progress={radius} bursted={poppedRef.current} />
+          <Balloon progress={radius} bursted={popped} />
         </Animated.View>
-        {poppedRef.current &&
+        {popped &&
           <Animated.View entering={FadeIn.delay(500).duration(1000)}
             style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", zIndex: 1 }}>
             <ThemedPressable

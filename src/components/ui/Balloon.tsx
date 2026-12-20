@@ -31,10 +31,7 @@ export default function Balloon({
   const [popProgress, setPopProgress] = useState(0);
 
   useEffect(() => {
-    if (!bursted) {
-      setPopProgress(0);
-      return;
-    }
+    if (!bursted) return;
 
     const duration = 450; // ms
     const start = Date.now();
@@ -50,7 +47,10 @@ export default function Balloon({
       }
     };
 
-    frameId = requestAnimationFrame(tick);
+    frameId = requestAnimationFrame(() => {
+      setPopProgress(0);
+      frameId = requestAnimationFrame(tick);
+    });
     return () => cancelAnimationFrame(frameId);
   }, [bursted]);
 
