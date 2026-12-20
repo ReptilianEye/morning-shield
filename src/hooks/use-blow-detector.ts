@@ -20,22 +20,20 @@ export function useBlowDetector() {
   const recorder = useAudioRecorder(recordingOptions);
   const recorderState = useAudioRecorderState(recorder, 100);
   const [error, setError] = useState<string | null>(null);
-  const [level, setLevel] = useState(0);
+  const levelRef = useRef(0);
 
   const lastValidRef = useRef({ value: 0, time: 0 });
   const isRecordingRef = useRef(false);
 
   const startListening = useCallback(async () => {
     setError(null);
-
+    if (isRecordingRef.current) return;
     try {
       const permission = await AudioModule.requestRecordingPermissionsAsync();
-      
       if (!permission.granted) {
         setError('Brak dostępu do mikrofonu.');
         return;
       }
-
       await setAudioModeAsync({
         allowsRecording: true,
         playsInSilentMode: true,
@@ -62,31 +60,29 @@ export function useBlowDetector() {
   useEffect(() => {
     if (!recorderState.isRecording) {
       lastValidRef.current = { value: 0, time: 0 };
-      setLevel(0);
+      levelRef.current = 0;
       return;
     }
-
     const db = recorderState.metering;
-    const raw =
-      typeof db === 'number' && Number.isFinite(db)
-        ? Math.max(0, Math.min(1, (db - MIN_DB) / (MAX_DB - MIN_DB)))
-        : 0;
+    const raw = typeof db === 'number' && Number.isFinite(db)
+      ? Math.max(0, Math.min(1, (db - MIN_DB) / (MAX_DB - MIN_DB)))
+      : 0;
 
     const now = Date.now();
 
     if (raw > 0) {
       lastValidRef.current = { value: raw, time: now };
-      setLevel(raw);
+      levelRef.current = raw;
     } else if (now - lastValidRef.current.time > GLITCH_HOLD_MS) {
       // Prawdziwa cisza (zero trwa dłużej niż 250 ms)
       lastValidRef.current.value = 0;
-      setLevel(0);
+      levelRef.current = 0;
     }
     // W przeciwnym razie: to był pojedynczy glitch "0" — trzymamy poprzedni level
   }, [recorderState.isRecording, recorderState.metering]);
 
   return {
-    level,
+    levelRef,
     isListening: recorderState.isRecording,
     error,
     startListening,

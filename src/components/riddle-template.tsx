@@ -144,5 +144,6 @@ const styles = StyleSheet.create({
     overflow: "hidden", 
     borderRadius: 24, 
     borderWidth: StyleSheet.hairlineWidth,
+    position: "relative",
   }
 });
