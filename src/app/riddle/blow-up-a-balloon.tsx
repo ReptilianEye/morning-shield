@@ -132,7 +132,6 @@ export default function BlowUpABalloonRiddleScreen() {
       if (left <= 0) finishGame(SUCCESS_STATUS, true);
       else if (poppedRef.current) finishGame(POPPED_STATUS);
       else setStatus(`Keep for: ${(left / 1000).toFixed(1)} seconds more.`);
-      console.log("Aktualizacja!");
     };
 
     tick();
