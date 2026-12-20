@@ -14,12 +14,14 @@ export default function RiddleTemplate({
   isLockedMode,
   gameFinished,
   handleReset,
+  footer,
 }: {
   children: React.ReactNode,
   headerData: {topBarHeader: string, title: string, subtitle: string},
   isLockedMode: boolean,
   gameFinished: boolean,
   handleReset: () => void,
+    footer: React.ReactNode,
 }) {
   const theme = useTheme();
 
@@ -99,6 +101,7 @@ export default function RiddleTemplate({
         <View style={[styles.mainContent, {backgroundColor: theme.card, borderColor: theme.border}]}>
           {children}
         </View>
+        {footer}
       </SafeAreaView>
     </ThemedView>
   );

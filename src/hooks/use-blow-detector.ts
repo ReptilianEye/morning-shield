@@ -14,7 +14,7 @@ const recordingOptions = {
 
 const MIN_DB = -40;
 const MAX_DB = -15;
-const GLITCH_HOLD_MS = 250;
+const GLITCH_HOLD_MS = 200;
 
 export function useBlowDetector() {
   const recorder = useAudioRecorder(recordingOptions);
