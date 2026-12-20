@@ -1,9 +1,9 @@
+import * as Haptics from 'expo-haptics';
+import { router, useLocalSearchParams } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
-import * as Haptics from 'expo-haptics';
-import { SymbolView } from 'expo-symbols';
 
 import { SolveHistoryCalendar } from '@/components/SolveHistoryCalendar';
 import { ThemedText } from '@/components/themed-text';
@@ -70,6 +70,7 @@ export default function SolveHistoryScreen() {
       'gyro-maze': 0,
       'color-match': 0,
       'sequence-tap': 0,
+      'blow-up-a-balloon': 0,
     };
     for (const dayMap of Object.values(solveTimes)) {
       for (const item of CHALLENGE_CATALOG) {

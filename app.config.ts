@@ -36,6 +36,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     [
+      'expo-audio',
+      {
+        microphonePermission: 'Allow MorningShield to access the microphone for the balloon challenge.',
+        recordAudioAndroid: true,
+      },
+    ],
+    [
       'expo-sensors',
       {
         motionPermission:
