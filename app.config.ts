@@ -6,12 +6,20 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   version: '1.0.0',
   scheme: 'morningshield',
   orientation: 'portrait',
+  userInterfaceStyle: 'automatic',
+  icon: './assets/images/icon.png',
   ios: {
     supportsTablet: false,
     bundleIdentifier: 'com.dev.morningshield',
   },
   android: {
     package: 'com.dev.morningshield',
+    adaptiveIcon: {
+      foregroundImage: './assets/images/android-icon-foreground.png',
+      backgroundImage: './assets/images/android-icon-background.png',
+      backgroundColor: '#0D1321',
+      monochromeImage: './assets/images/android-icon-monochrome.png',
+    },
     permissions: [
       'SYSTEM_ALERT_WINDOW',
       'PACKAGE_USAGE_STATS',
@@ -19,9 +27,24 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'RECEIVE_BOOT_COMPLETED',
     ],
   },
+  web: {
+    favicon: './assets/images/favicon.png',
+  },
   plugins: [
     'expo-router',
-    'expo-splash-screen',
+    [
+      'expo-splash-screen',
+      {
+        image: './assets/images/splash-icon.png',
+        imageWidth: 200,
+        resizeMode: 'contain',
+        backgroundColor: '#F5F7FB',
+        dark: {
+          image: './assets/images/splash-icon.png',
+          backgroundColor: '#0B1120',
+        },
+      },
+    ],
     'expo-image',
     'expo-status-bar',
     'expo-web-browser',
@@ -52,6 +75,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-notifications',
       {
+        icon: './assets/images/notification-icon.png',
+        largeIcon: './assets/images/icon.png',
+        color: '#4F46E5',
         enableRemoteNotifications: false,
       },
     ],
