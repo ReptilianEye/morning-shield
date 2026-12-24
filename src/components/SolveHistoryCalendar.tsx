@@ -4,6 +4,7 @@ import { SymbolView } from 'expo-symbols';
 import * as Haptics from 'expo-haptics';
 
 import { ThemedText } from '@/components/themed-text';
+import { DifficultyLevel } from '@/constants/difficulty';
 import { ChallengeMetadata } from '@/constants/riddles';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -14,12 +15,14 @@ import {
   formatDurationMs,
   getMonthCalendarDays,
   getMonthStatsForRiddle,
+  getRecordedDurationForDifficulty,
 } from '@/store/useMorningStore';
 
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 interface SolveHistoryCalendarProps {
   challenge: ChallengeMetadata;
+  difficulty: DifficultyLevel;
   solveTimes: DailySolveTimes;
   year: number;
   monthIndex: number;
@@ -38,6 +41,7 @@ interface SolveHistoryCalendarProps {
  */
 export function SolveHistoryCalendar({
   challenge,
+  difficulty,
   solveTimes,
   year,
   monthIndex,
@@ -60,8 +64,8 @@ export function SolveHistoryCalendar({
   const calendarDays = useMemo(() => getMonthCalendarDays(year, monthIndex), [year, monthIndex]);
 
   const monthStats = useMemo(
-    () => getMonthStatsForRiddle(solveTimes, challenge.id, year, monthIndex),
-    [solveTimes, challenge.id, year, monthIndex]
+    () => getMonthStatsForRiddle(solveTimes, challenge.id, year, monthIndex, difficulty),
+    [solveTimes, challenge.id, year, monthIndex, difficulty]
   );
 
   const weeks = useMemo(() => {
@@ -194,12 +198,11 @@ export function SolveHistoryCalendar({
         {weeks.map((week) => (
           <View key={week[0].dateKey} style={styles.weekRow}>
             {week.map((cell) => {
-              const durationMs = solveTimes[cell.dateKey]?.[challenge.id];
-              const hasTime =
-                cell.inCurrentMonth &&
-                typeof durationMs === 'number' &&
-                Number.isFinite(durationMs) &&
-                durationMs > 0;
+              const durationMs = getRecordedDurationForDifficulty(
+                solveTimes[cell.dateKey]?.[challenge.id],
+                difficulty
+              );
+              const hasTime = cell.inCurrentMonth && durationMs !== null;
               const isBestDay =
                 hasTime && bestMs !== null && Math.round(durationMs) <= Math.round(bestMs);
               const isSelected = cell.inCurrentMonth && cell.dateKey === selectedDateKey;

@@ -2,10 +2,20 @@ import { createMMKV } from 'react-native-mmkv';
 import { create } from 'zustand';
 import { createJSONStorage, persist, StateStorage } from 'zustand/middleware';
 
+import {
+  DEFAULT_DIFFICULTY,
+  DeveloperDifficultyOverrides,
+  DifficultyLevel,
+} from '@/constants/difficulty';
+
+export type { DeveloperDifficultyOverrides, DifficultyLevel };
+
 export type RiddleId = 'ice-cat' | 'gyro-maze' | 'color-match' | 'sequence-tap' | 'blow-up-a-balloon';
 export type RiddleChoice = RiddleId | 'random';
 
-export type DailySolveTimes = Record<string, Partial<Record<RiddleId, number>>>;
+export type DifficultySolveTimes = Partial<Record<DifficultyLevel, number>>;
+export type RiddleSolveRecord = number | DifficultySolveTimes;
+export type DailySolveTimes = Record<string, Partial<Record<RiddleId, RiddleSolveRecord>>>;
 
 export interface SolveTimeStats {
   todayMs: number | null;
@@ -180,11 +190,30 @@ function isValidDuration(value: unknown): value is number {
 }
 
 /**
- * Summarizes all recorded daily solve times for a specific riddle (newest first).
+ * Extracts a valid solve duration for the given difficulty tier.
+ * Legacy numeric records (recorded before difficulty levels existed) map to DEFAULT_DIFFICULTY.
+ */
+export function getRecordedDurationForDifficulty(
+  record: RiddleSolveRecord | undefined,
+  difficulty: DifficultyLevel = DEFAULT_DIFFICULTY
+): number | null {
+  if (typeof record === 'number') {
+    return difficulty === DEFAULT_DIFFICULTY && isValidDuration(record) ? record : null;
+  }
+  if (record && typeof record === 'object') {
+    const value = record[difficulty];
+    return isValidDuration(value) ? value : null;
+  }
+  return null;
+}
+
+/**
+ * Summarizes all recorded daily solve times for a specific riddle and difficulty (newest first).
  */
 export function getRiddleHistorySummary(
   solveTimes: DailySolveTimes,
-  riddleId: RiddleId
+  riddleId: RiddleId,
+  difficulty: DifficultyLevel = DEFAULT_DIFFICULTY
 ): RiddleHistorySummary {
   const entries: SolveHistoryEntry[] = [];
   let bestMs: number | null = null;
@@ -192,8 +221,8 @@ export function getRiddleHistorySummary(
   let totalDuration = 0;
 
   for (const [dateKey, dayMap] of Object.entries(solveTimes)) {
-    const durationMs = dayMap?.[riddleId];
-    if (!isValidDuration(durationMs)) continue;
+    const durationMs = getRecordedDurationForDifficulty(dayMap?.[riddleId], difficulty);
+    if (durationMs === null) continue;
     entries.push({ dateKey, durationMs });
     totalDuration += durationMs;
     if (bestMs === null || durationMs < bestMs) {
@@ -239,13 +268,14 @@ export function getMonthCalendarDays(year: number, monthIndex: number): Calendar
 }
 
 /**
- * Computes monthly aggregate statistics for a single riddle in the specified year/month.
+ * Computes monthly aggregate statistics for a single riddle and difficulty in the specified year/month.
  */
 export function getMonthStatsForRiddle(
   solveTimes: DailySolveTimes,
   riddleId: RiddleId,
   year: number,
-  monthIndex: number
+  monthIndex: number,
+  difficulty: DifficultyLevel = DEFAULT_DIFFICULTY
 ): MonthSolveStats {
   const monthPrefix = `${year}-${String(monthIndex + 1).padStart(2, '0')}-`;
   let solvedCount = 0;
@@ -254,8 +284,8 @@ export function getMonthStatsForRiddle(
 
   for (const [dateKey, dayMap] of Object.entries(solveTimes)) {
     if (!dateKey.startsWith(monthPrefix)) continue;
-    const durationMs = dayMap?.[riddleId];
-    if (!isValidDuration(durationMs)) continue;
+    const durationMs = getRecordedDurationForDifficulty(dayMap?.[riddleId], difficulty);
+    if (durationMs === null) continue;
     solvedCount += 1;
     totalDuration += durationMs;
     if (monthBestMs === null || durationMs < monthBestMs) {
@@ -271,24 +301,27 @@ export function getMonthStatsForRiddle(
 }
 
 /**
- * Computes today's fastest time, overall personal best, and the most recent prior day's time.
+ * Computes today's fastest time, overall personal best, and the most recent prior day's time
+ * scoped to the selected difficulty tier.
  */
 export function getSolveTimeStats(
   solveTimes: DailySolveTimes,
   riddleId: RiddleId,
-  currentDateKey: string = getLocalDateKey()
+  currentDateKey: string = getLocalDateKey(),
+  difficulty: DifficultyLevel = DEFAULT_DIFFICULTY
 ): SolveTimeStats {
-  const rawToday = solveTimes[currentDateKey]?.[riddleId];
-  const todayMs =
-    typeof rawToday === 'number' && Number.isFinite(rawToday) && rawToday > 0 ? rawToday : null;
+  const todayMs = getRecordedDurationForDifficulty(
+    solveTimes[currentDateKey]?.[riddleId],
+    difficulty
+  );
 
   let bestMs: number | null = null;
   let previousDateKey: string | null = null;
   let previousMs: number | null = null;
 
   for (const [dateKey, dayMap] of Object.entries(solveTimes)) {
-    const duration = dayMap?.[riddleId];
-    if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
+    const duration = getRecordedDurationForDifficulty(dayMap?.[riddleId], difficulty);
+    if (duration === null) {
       continue;
     }
     if (bestMs === null || duration < bestMs) {
@@ -390,6 +423,8 @@ export interface MorningState {
   shieldEnabled: boolean;
   wakeWindow: WakeWindow;
   selectedRiddle: RiddleChoice;
+  difficulty: DifficultyLevel;
+  developerOverrides: DeveloperDifficultyOverrides;
   notificationsEnabled: boolean;
   blockedApps: string[];
   lastSolvedDate: string | null;
@@ -400,10 +435,16 @@ export interface MorningState {
   adjustStartTime: (deltaMinutes: number) => void;
   adjustEndTime: (deltaMinutes: number) => void;
   setSelectedRiddle: (riddle: RiddleChoice) => void;
+  setDifficulty: (difficulty: DifficultyLevel) => void;
+  setDeveloperOverride: <K extends keyof DeveloperDifficultyOverrides>(
+    key: K,
+    value: DeveloperDifficultyOverrides[K]
+  ) => void;
+  resetDeveloperOverrides: () => void;
   setNotificationsEnabled: (enabled: boolean) => void;
   toggleBlockedApp: (appId: string) => void;
   markRiddleSolved: () => void;
-  recordSolveTime: (riddleId: RiddleId, durationMs: number) => void;
+  recordSolveTime: (riddleId: RiddleId, durationMs: number, difficulty?: DifficultyLevel) => void;
   resetTodayCompletion: () => void;
   isMorningLocked: (now?: Date) => boolean;
 }
@@ -414,6 +455,8 @@ export const useMorningStore = create<MorningState>()(
       shieldEnabled: true,
       wakeWindow: DEFAULT_WAKE_WINDOW,
       selectedRiddle: 'random',
+      difficulty: DEFAULT_DIFFICULTY,
+      developerOverrides: {},
       notificationsEnabled: true,
       blockedApps: ['instagram', 'tiktok', 'youtube'],
       lastSolvedDate: null,
@@ -452,6 +495,15 @@ export const useMorningStore = create<MorningState>()(
           };
         }),
       setSelectedRiddle: (selectedRiddle) => set({ selectedRiddle }),
+      setDifficulty: (difficulty) => set({ difficulty }),
+      setDeveloperOverride: (key, value) =>
+        set((state) => ({
+          developerOverrides: {
+            ...state.developerOverrides,
+            [key]: value,
+          },
+        })),
+      resetDeveloperOverrides: () => set({ developerOverrides: {} }),
       setNotificationsEnabled: (notificationsEnabled) => set({ notificationsEnabled }),
       toggleBlockedApp: (appId) =>
         set((state) => {
@@ -463,23 +515,36 @@ export const useMorningStore = create<MorningState>()(
           };
         }),
       markRiddleSolved: () => set({ lastSolvedDate: getLocalDateKey() }),
-      recordSolveTime: (riddleId, durationMs) => {
+      recordSolveTime: (riddleId, durationMs, difficulty) => {
         if (!Number.isFinite(durationMs) || durationMs <= 0) return;
         const roundedMs = Math.max(1, Math.round(durationMs));
         const dateKey = getLocalDateKey();
+        const tier = difficulty ?? get().difficulty;
         set((state) => {
           const dayTimes = state.solveTimes[dateKey] ?? {};
-          const existingMs = dayTimes[riddleId];
+          const existingRecord = dayTimes[riddleId];
+          const normalizedRecord: DifficultySolveTimes =
+            typeof existingRecord === 'number'
+              ? isValidDuration(existingRecord)
+                ? { [DEFAULT_DIFFICULTY]: existingRecord }
+                : {}
+              : existingRecord && typeof existingRecord === 'object'
+                ? { ...existingRecord }
+                : {};
+          const existingTierMs = normalizedRecord[tier];
           const nextMs =
-            typeof existingMs === 'number' && Number.isFinite(existingMs) && existingMs > 0
-              ? Math.min(existingMs, roundedMs)
+            typeof existingTierMs === 'number' &&
+            Number.isFinite(existingTierMs) &&
+            existingTierMs > 0
+              ? Math.min(existingTierMs, roundedMs)
               : roundedMs;
+          normalizedRecord[tier] = nextMs;
           return {
             solveTimes: {
               ...state.solveTimes,
               [dateKey]: {
                 ...dayTimes,
-                [riddleId]: nextMs,
+                [riddleId]: normalizedRecord,
               },
             },
           };
@@ -500,6 +565,8 @@ export const useMorningStore = create<MorningState>()(
         shieldEnabled: state.shieldEnabled,
         wakeWindow: state.wakeWindow,
         selectedRiddle: state.selectedRiddle,
+        difficulty: state.difficulty,
+        developerOverrides: state.developerOverrides,
         notificationsEnabled: state.notificationsEnabled,
         blockedApps: state.blockedApps,
         lastSolvedDate: state.lastSolvedDate,

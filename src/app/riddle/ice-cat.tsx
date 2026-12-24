@@ -16,6 +16,7 @@ import { SymbolView } from 'expo-symbols';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { DIFFICULTY_META, resolveDifficultyParams } from '@/constants/difficulty';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useShakeDetector } from '@/hooks/useShakeDetector';
@@ -36,16 +37,18 @@ interface WeakSpot {
   yPercent: number;
 }
 
-const INITIAL_WEAK_SPOTS: WeakSpot[] = [
+const WEAK_SPOT_PRESETS: WeakSpot[] = [
   { id: 'ws-1', xPercent: 0.23, yPercent: 0.22 },
   { id: 'ws-2', xPercent: 0.78, yPercent: 0.34 },
   { id: 'ws-3', xPercent: 0.5, yPercent: 0.88 },
+  { id: 'ws-4', xPercent: 0.26, yPercent: 0.72 },
 ];
 
 const WEAK_SPOT_HIT_RADIUS = 42;
-const SHAKE_DAMAGE = 15;
-const WEAK_SPOT_DAMAGE = 25;
-const CHIP_DAMAGE = 5;
+
+function createInitialWeakSpots(count: number): WeakSpot[] {
+  return WEAK_SPOT_PRESETS.slice(0, count).map((spot) => ({ ...spot }));
+}
 
 function PulsingWeakSpot({ x, y }: { x: number; y: number }) {
   const pulse = useSharedValue(1);
@@ -83,6 +86,28 @@ function PulsingWeakSpot({ x, y }: { x: number; y: number }) {
 }
 
 export default function IceCatRiddleScreen() {
+  const difficulty = useMorningStore((state) => state.difficulty);
+  const developerOverrides = useMorningStore((state) => state.developerOverrides);
+  const iceConfig = useMemo(
+    () => resolveDifficultyParams(difficulty, developerOverrides).iceCat,
+    [difficulty, developerOverrides]
+  );
+
+  return (
+    <IceCatRiddleInner
+      key={`${difficulty}-${iceConfig.maxHealth}-${iceConfig.weakSpotCount}`}
+      difficulty={difficulty}
+      iceConfig={iceConfig}
+    />
+  );
+}
+
+interface IceCatRiddleInnerProps {
+  difficulty: ReturnType<typeof useMorningStore.getState>['difficulty'];
+  iceConfig: ReturnType<typeof resolveDifficultyParams>['iceCat'];
+}
+
+function IceCatRiddleInner({ difficulty, iceConfig }: IceCatRiddleInnerProps) {
   const theme = useTheme();
   const markRiddleSolved = useMorningStore((state) => state.markRiddleSolved);
   const shieldEnabled = useMorningStore((state) => state.shieldEnabled);
@@ -91,12 +116,18 @@ export default function IceCatRiddleScreen() {
   const solveTimes = useMorningStore((state) => state.solveTimes);
   const isLockedMode =
     shieldEnabled && isWithinWakeWindow(wakeWindow) && lastSolvedDate !== getLocalDateKey();
-  const { solveResult, completeSolve, resetTimer } = useSolveTimer('ice-cat');
-  const solveStats = useMemo(() => getSolveTimeStats(solveTimes, 'ice-cat'), [solveTimes]);
+  const { solveResult, completeSolve, resetTimer } = useSolveTimer('ice-cat', difficulty);
+  const solveStats = useMemo(
+    () => getSolveTimeStats(solveTimes, 'ice-cat', undefined, difficulty),
+    [solveTimes, difficulty]
+  );
+  const difficultyMeta = DIFFICULTY_META[difficulty];
 
-  const [iceHealth, setIceHealth] = useState(100);
+  const [iceHealth, setIceHealth] = useState(iceConfig.maxHealth);
   const [impactPoints, setImpactPoints] = useState<ImpactPoint[]>([]);
-  const [weakSpots, setWeakSpots] = useState<WeakSpot[]>(INITIAL_WEAK_SPOTS);
+  const [weakSpots, setWeakSpots] = useState<WeakSpot[]>(() =>
+    createInitialWeakSpots(iceConfig.weakSpotCount)
+  );
   const [canvasDimensions, setCanvasDimensions] = useState({ width: 0, height: 0 });
   const [statusMessage, setStatusMessage] = useState(
     'Shake your phone or tap the glowing weak spots to crack the ice.'
@@ -104,6 +135,8 @@ export default function IceCatRiddleScreen() {
 
   const joltX = useSharedValue(0);
   const isBroken = iceHealth <= 0;
+  const iceHealthPercent =
+    iceConfig.maxHealth > 0 ? Math.max(0, Math.min(100, Math.round((iceHealth / iceConfig.maxHealth) * 100))) : 0;
 
   useEffect(() => {
     if (!isBroken) return;
@@ -167,8 +200,8 @@ export default function IceCatRiddleScreen() {
       ]);
     }
 
-    applyDamage(SHAKE_DAMAGE, 'Big crack from shaking! Keep going.');
-  }, [iceHealth, canvasDimensions, applyDamage, triggerJolt]);
+    applyDamage(iceConfig.shakeDamage, 'Big crack from shaking! Keep going.');
+  }, [iceHealth, canvasDimensions, applyDamage, triggerJolt, iceConfig.shakeDamage]);
 
   useShakeDetector({
     onShake: handleShake,
@@ -222,7 +255,7 @@ export default function IceCatRiddleScreen() {
           },
         ]);
 
-        applyDamage(WEAK_SPOT_DAMAGE, 'Direct hit on a weak spot!');
+        applyDamage(iceConfig.weakSpotDamage, 'Direct hit on a weak spot!');
       } else {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
         triggerJolt(2.5);
@@ -238,10 +271,18 @@ export default function IceCatRiddleScreen() {
           },
         ]);
 
-        applyDamage(CHIP_DAMAGE, 'Aim for the glowing rings for bigger cracks.');
+        applyDamage(iceConfig.chipDamage, 'Aim for the glowing rings for bigger cracks.');
       }
     },
-    [iceHealth, canvasDimensions, weakSpots, applyDamage, triggerJolt]
+    [
+      iceHealth,
+      canvasDimensions,
+      weakSpots,
+      applyDamage,
+      triggerJolt,
+      iceConfig.weakSpotDamage,
+      iceConfig.chipDamage,
+    ]
   );
 
   const tapGesture = useMemo(() => {
@@ -253,18 +294,18 @@ export default function IceCatRiddleScreen() {
   }, [isBroken, handleTap]);
 
   const handleReset = useCallback(() => {
-    setIceHealth(100);
+    setIceHealth(iceConfig.maxHealth);
     setImpactPoints([]);
-    setWeakSpots(INITIAL_WEAK_SPOTS);
+    setWeakSpots(createInitialWeakSpots(iceConfig.weakSpotCount));
     setStatusMessage('Shake your phone or tap the glowing weak spots to crack the ice.');
     resetTimer();
-  }, [resetTimer]);
+  }, [iceConfig.maxHealth, iceConfig.weakSpotCount, resetTimer]);
 
   const progressColor = isBroken
     ? theme.success
-    : iceHealth > 50
+    : iceHealthPercent > 50
       ? '#0EA5E9'
-      : iceHealth > 25
+      : iceHealthPercent > 25
         ? '#F59E0B'
         : '#EF4444';
 
@@ -347,11 +388,18 @@ export default function IceCatRiddleScreen() {
             { backgroundColor: theme.card, borderColor: theme.border },
           ]}>
           <View style={styles.progressLabelRow}>
-            <ThemedText type="smallBold">
-              {isBroken ? 'Ice Shattered' : 'Ice Remaining'}
-            </ThemedText>
+            <View style={styles.progressTitleGroup}>
+              <ThemedText type="smallBold">
+                {isBroken ? 'Ice Shattered' : 'Ice Remaining'}
+              </ThemedText>
+              <View style={[styles.difficultyPill, { backgroundColor: difficultyMeta.badgeBg }]}>
+                <ThemedText type="small" style={[styles.difficultyPillText, { color: difficultyMeta.tint }]}>
+                  {difficultyMeta.shortLabel}
+                </ThemedText>
+              </View>
+            </View>
             <ThemedText type="smallBold" style={{ color: progressColor }}>
-              {isBroken ? 'Free!' : `${iceHealth}%`}
+              {isBroken ? 'Free!' : `${iceHealthPercent}% · ${iceHealth}/${iceConfig.maxHealth} HP`}
             </ThemedText>
           </View>
           <View style={[styles.progressTrack, { backgroundColor: theme.backgroundSelected }]}>
@@ -359,7 +407,7 @@ export default function IceCatRiddleScreen() {
               style={[
                 styles.progressFill,
                 {
-                  width: `${isBroken ? 100 : iceHealth}%`,
+                  width: `${isBroken ? 100 : iceHealthPercent}%`,
                   backgroundColor: progressColor,
                 },
               ]}
@@ -378,11 +426,11 @@ export default function IceCatRiddleScreen() {
           <GestureDetector gesture={tapGesture}>
             <View style={styles.canvasInteractiveArea}>
               <View style={styles.catStage}>
-                <IceCatIllustration iceHealth={iceHealth} size={210} />
+                <IceCatIllustration iceHealth={iceHealthPercent} size={210} />
                 <ThemedText type="subtitle" style={styles.catTitle}>
                   {isBroken
                     ? 'Warm & Awake!'
-                    : iceHealth <= 50
+                    : iceHealthPercent <= 50
                       ? 'Almost Free!'
                       : 'Chilly Cat Inside'}
                 </ThemedText>
@@ -396,6 +444,7 @@ export default function IceCatRiddleScreen() {
                     elapsedMs={solveResult.elapsedMs}
                     isNewBest={solveResult.isNewBest}
                     stats={solveStats}
+                    difficulty={solveResult.difficulty}
                     darkSurface
                   />
                 )}
@@ -418,7 +467,7 @@ export default function IceCatRiddleScreen() {
                 <IceOverlayCanvas
                   width={canvasDimensions.width}
                   height={canvasDimensions.height}
-                  iceHealth={iceHealth}
+                  iceHealth={iceHealthPercent}
                   impactPoints={impactPoints}
                 />
               )}
@@ -522,6 +571,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
+  },
+  progressTitleGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  difficultyPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  difficultyPillText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
   },
   progressTrack: {
     height: 8,

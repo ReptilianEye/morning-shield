@@ -10,6 +10,14 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { TimePickerModal } from '@/components/TimePickerModal';
 import { CHALLENGE_BY_ID, CHALLENGE_CATALOG } from '@/constants/riddles';
+import {
+  clampOverrideValue,
+  DEVELOPER_TUNING_LIMITS,
+  DIFFICULTY_LEVELS,
+  DIFFICULTY_META,
+  hasDeveloperOverrides,
+  resolveDifficultyParams,
+} from '@/constants/difficulty';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -111,6 +119,8 @@ export default function SettingsDialogScreen() {
     shieldEnabled,
     wakeWindow,
     selectedRiddle,
+    difficulty,
+    developerOverrides,
     notificationsEnabled,
     blockedApps,
     lastSolvedDate,
@@ -119,18 +129,24 @@ export default function SettingsDialogScreen() {
     adjustStartTime,
     adjustEndTime,
     setSelectedRiddle,
+    setDifficulty,
+    setDeveloperOverride,
+    resetDeveloperOverrides,
     setNotificationsEnabled,
     toggleBlockedApp,
     resetTodayCompletion,
   } = useMorningStore();
 
   const [pickerTarget, setPickerTarget] = useState<'start' | 'end' | null>(null);
+  const [showDevTuning, setShowDevTuning] = useState(false);
   const [reminderStatusNote, setReminderStatusNote] = useState<string | null>(null);
   const [testReminderNote, setTestReminderNote] = useState<string | null>(null);
   const [testTargetRiddle, setTestTargetRiddle] = useState<'active' | RiddleId>('active');
   const [isSchedulingTest, setIsSchedulingTest] = useState(false);
 
   const solvedToday = lastSolvedDate === getLocalDateKey();
+  const effectiveParams = resolveDifficultyParams(difficulty, developerOverrides);
+  const overridesActive = hasDeveloperOverrides(developerOverrides);
 
   useEffect(() => {
     let active = true;
@@ -534,6 +550,422 @@ export default function SettingsDialogScreen() {
                   </View>
                 );
               })}
+            </View>
+          </View>
+
+          {/* Section 2.5: Difficulty & Developer Tuning */}
+          <View style={styles.sectionBlock}>
+            <ThemedText type="eyebrow" themeColor="textSecondary" style={styles.sectionLabel}>
+              DIFFICULTY
+            </ThemedText>
+
+            <View
+              style={[
+                styles.card,
+                styles.cardShadow,
+                { backgroundColor: theme.card, borderColor: theme.border },
+              ]}>
+              <View style={styles.difficultyHeader}>
+                <ThemedText type="smallBold">Challenge Intensity</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {DIFFICULTY_META[difficulty].description}
+                </ThemedText>
+              </View>
+
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel="Challenge difficulty"
+                style={[
+                  styles.difficultySegmentWrap,
+                  { backgroundColor: theme.backgroundSelected },
+                ]}>
+                {DIFFICULTY_LEVELS.map((level) => {
+                  const meta = DIFFICULTY_META[level];
+                  const active = difficulty === level;
+                  return (
+                    <Pressable
+                      key={level}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: active }}
+                      accessibilityLabel={`${meta.label} difficulty`}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setDifficulty(level);
+                      }}
+                      style={({ pressed }) => [
+                        styles.difficultySegmentBtn,
+                        active && {
+                          backgroundColor: meta.badgeBg,
+                          borderColor: meta.tint,
+                        },
+                        pressed && styles.pressed,
+                      ]}>
+                      <ThemedText
+                        type="smallBold"
+                        style={{ color: active ? meta.tint : theme.textSecondary }}>
+                        {meta.label}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View
+                style={[
+                  styles.difficultySummaryBox,
+                  { backgroundColor: theme.backgroundSelected },
+                ]}>
+                <ThemedText type="small" themeColor="textSecondary" style={styles.difficultySummaryText}>
+                  {`Ice Cat ${effectiveParams.iceCat.maxHealth} HP · Sequence ${effectiveParams.sequenceTap.tileCount} · Color ${effectiveParams.colorMatch.similarityThreshold}% · Balloon ${effectiveParams.blowUpABalloon.holdSeconds}s`}
+                </ThemedText>
+                {overridesActive && (
+                  <ThemedText type="small" style={[styles.overrideNotice, { color: theme.accent }]}>
+                    Overrides active
+                  </ThemedText>
+                )}
+              </View>
+
+              <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showDevTuning }}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setShowDevTuning((prev) => !prev);
+                }}
+                style={({ pressed }) => [styles.devTuningToggle, pressed && styles.pressed]}>
+                <View style={styles.devTuningTitleWrap}>
+                  <ThemedText type="smallBold">Developer Tuning</ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Optional custom overrides per parameter
+                  </ThemedText>
+                </View>
+                <SymbolView
+                  name={{ ios: showDevTuning ? 'chevron.up' : 'chevron.down' }}
+                  size={14}
+                  tintColor={theme.textSecondary}
+                  fallback={
+                    <ThemedText type="smallBold" themeColor="textSecondary">
+                      {showDevTuning ? '▲' : '▼'}
+                    </ThemedText>
+                  }
+                />
+              </Pressable>
+
+              {showDevTuning && (
+                <View style={styles.devTuningBody}>
+                  {/* Ice Cat HP */}
+                  <View style={styles.timeRow}>
+                    <View style={styles.timeLabelGroup}>
+                      <ThemedText type="smallBold">Ice Cat HP</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {DEVELOPER_TUNING_LIMITS.iceCatMaxHealth.min}–{DEVELOPER_TUNING_LIMITS.iceCatMaxHealth.max} HP
+                      </ThemedText>
+                    </View>
+                    <View style={styles.stepperGroup}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Decrease Ice Cat HP"
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setDeveloperOverride(
+                            'iceCatMaxHealth',
+                            clampOverrideValue(
+                              effectiveParams.iceCat.maxHealth -
+                                DEVELOPER_TUNING_LIMITS.iceCatMaxHealth.step,
+                              DEVELOPER_TUNING_LIMITS.iceCatMaxHealth
+                            )
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          styles.stepBtn,
+                          { backgroundColor: theme.backgroundSelected },
+                          pressed && styles.pressed,
+                        ]}>
+                        <SymbolView
+                          name={{ ios: 'minus' }}
+                          size={13}
+                          tintColor={theme.text}
+                          fallback={<ThemedText type="smallBold">−</ThemedText>}
+                        />
+                      </Pressable>
+                      <View
+                        style={[
+                          styles.tuneValuePill,
+                          { backgroundColor: theme.backgroundSelected },
+                        ]}>
+                        <ThemedText type="smallBold" style={styles.timeValue}>
+                          {effectiveParams.iceCat.maxHealth}
+                        </ThemedText>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Increase Ice Cat HP"
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setDeveloperOverride(
+                            'iceCatMaxHealth',
+                            clampOverrideValue(
+                              effectiveParams.iceCat.maxHealth +
+                                DEVELOPER_TUNING_LIMITS.iceCatMaxHealth.step,
+                              DEVELOPER_TUNING_LIMITS.iceCatMaxHealth
+                            )
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          styles.stepBtn,
+                          { backgroundColor: theme.backgroundSelected },
+                          pressed && styles.pressed,
+                        ]}>
+                        <SymbolView
+                          name={{ ios: 'plus' }}
+                          size={13}
+                          tintColor={theme.text}
+                          fallback={<ThemedText type="smallBold">+</ThemedText>}
+                        />
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {/* Sequence Tap Tiles */}
+                  <View style={styles.timeRow}>
+                    <View style={styles.timeLabelGroup}>
+                      <ThemedText type="smallBold">Sequence Tap Tiles</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {DEVELOPER_TUNING_LIMITS.sequenceTapTileCount.min}–{DEVELOPER_TUNING_LIMITS.sequenceTapTileCount.max} tiles
+                      </ThemedText>
+                    </View>
+                    <View style={styles.stepperGroup}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Decrease Sequence Tap tiles"
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setDeveloperOverride(
+                            'sequenceTapTileCount',
+                            clampOverrideValue(
+                              effectiveParams.sequenceTap.tileCount -
+                                DEVELOPER_TUNING_LIMITS.sequenceTapTileCount.step,
+                              DEVELOPER_TUNING_LIMITS.sequenceTapTileCount
+                            )
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          styles.stepBtn,
+                          { backgroundColor: theme.backgroundSelected },
+                          pressed && styles.pressed,
+                        ]}>
+                        <SymbolView
+                          name={{ ios: 'minus' }}
+                          size={13}
+                          tintColor={theme.text}
+                          fallback={<ThemedText type="smallBold">−</ThemedText>}
+                        />
+                      </Pressable>
+                      <View
+                        style={[
+                          styles.tuneValuePill,
+                          { backgroundColor: theme.backgroundSelected },
+                        ]}>
+                        <ThemedText type="smallBold" style={styles.timeValue}>
+                          {effectiveParams.sequenceTap.tileCount}
+                        </ThemedText>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Increase Sequence Tap tiles"
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setDeveloperOverride(
+                            'sequenceTapTileCount',
+                            clampOverrideValue(
+                              effectiveParams.sequenceTap.tileCount +
+                                DEVELOPER_TUNING_LIMITS.sequenceTapTileCount.step,
+                              DEVELOPER_TUNING_LIMITS.sequenceTapTileCount
+                            )
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          styles.stepBtn,
+                          { backgroundColor: theme.backgroundSelected },
+                          pressed && styles.pressed,
+                        ]}>
+                        <SymbolView
+                          name={{ ios: 'plus' }}
+                          size={13}
+                          tintColor={theme.text}
+                          fallback={<ThemedText type="smallBold">+</ThemedText>}
+                        />
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {/* Color Match Threshold */}
+                  <View style={styles.timeRow}>
+                    <View style={styles.timeLabelGroup}>
+                      <ThemedText type="smallBold">Color Match Threshold</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {DEVELOPER_TUNING_LIMITS.colorMatchThreshold.min}%–{DEVELOPER_TUNING_LIMITS.colorMatchThreshold.max}%
+                      </ThemedText>
+                    </View>
+                    <View style={styles.stepperGroup}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Decrease Color Match threshold"
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setDeveloperOverride(
+                            'colorMatchThreshold',
+                            clampOverrideValue(
+                              effectiveParams.colorMatch.similarityThreshold -
+                                DEVELOPER_TUNING_LIMITS.colorMatchThreshold.step,
+                              DEVELOPER_TUNING_LIMITS.colorMatchThreshold
+                            )
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          styles.stepBtn,
+                          { backgroundColor: theme.backgroundSelected },
+                          pressed && styles.pressed,
+                        ]}>
+                        <SymbolView
+                          name={{ ios: 'minus' }}
+                          size={13}
+                          tintColor={theme.text}
+                          fallback={<ThemedText type="smallBold">−</ThemedText>}
+                        />
+                      </Pressable>
+                      <View
+                        style={[
+                          styles.tuneValuePill,
+                          { backgroundColor: theme.backgroundSelected },
+                        ]}>
+                        <ThemedText type="smallBold" style={styles.timeValue}>
+                          {effectiveParams.colorMatch.similarityThreshold}%
+                        </ThemedText>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Increase Color Match threshold"
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setDeveloperOverride(
+                            'colorMatchThreshold',
+                            clampOverrideValue(
+                              effectiveParams.colorMatch.similarityThreshold +
+                                DEVELOPER_TUNING_LIMITS.colorMatchThreshold.step,
+                              DEVELOPER_TUNING_LIMITS.colorMatchThreshold
+                            )
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          styles.stepBtn,
+                          { backgroundColor: theme.backgroundSelected },
+                          pressed && styles.pressed,
+                        ]}>
+                        <SymbolView
+                          name={{ ios: 'plus' }}
+                          size={13}
+                          tintColor={theme.text}
+                          fallback={<ThemedText type="smallBold">+</ThemedText>}
+                        />
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {/* Balloon Hold Time */}
+                  <View style={styles.timeRow}>
+                    <View style={styles.timeLabelGroup}>
+                      <ThemedText type="smallBold">Balloon Hold Time</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {DEVELOPER_TUNING_LIMITS.balloonHoldSeconds.min}s–{DEVELOPER_TUNING_LIMITS.balloonHoldSeconds.max}s
+                      </ThemedText>
+                    </View>
+                    <View style={styles.stepperGroup}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Decrease Balloon hold time"
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setDeveloperOverride(
+                            'balloonHoldSeconds',
+                            clampOverrideValue(
+                              effectiveParams.blowUpABalloon.holdSeconds -
+                                DEVELOPER_TUNING_LIMITS.balloonHoldSeconds.step,
+                              DEVELOPER_TUNING_LIMITS.balloonHoldSeconds
+                            )
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          styles.stepBtn,
+                          { backgroundColor: theme.backgroundSelected },
+                          pressed && styles.pressed,
+                        ]}>
+                        <SymbolView
+                          name={{ ios: 'minus' }}
+                          size={13}
+                          tintColor={theme.text}
+                          fallback={<ThemedText type="smallBold">−</ThemedText>}
+                        />
+                      </Pressable>
+                      <View
+                        style={[
+                          styles.tuneValuePill,
+                          { backgroundColor: theme.backgroundSelected },
+                        ]}>
+                        <ThemedText type="smallBold" style={styles.timeValue}>
+                          {effectiveParams.blowUpABalloon.holdSeconds}s
+                        </ThemedText>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Increase Balloon hold time"
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setDeveloperOverride(
+                            'balloonHoldSeconds',
+                            clampOverrideValue(
+                              effectiveParams.blowUpABalloon.holdSeconds +
+                                DEVELOPER_TUNING_LIMITS.balloonHoldSeconds.step,
+                              DEVELOPER_TUNING_LIMITS.balloonHoldSeconds
+                            )
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          styles.stepBtn,
+                          { backgroundColor: theme.backgroundSelected },
+                          pressed && styles.pressed,
+                        ]}>
+                        <SymbolView
+                          name={{ ios: 'plus' }}
+                          size={13}
+                          tintColor={theme.text}
+                          fallback={<ThemedText type="smallBold">+</ThemedText>}
+                        />
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {overridesActive && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        resetDeveloperOverrides();
+                      }}
+                      style={({ pressed }) => [
+                        styles.resetOverridesBtn,
+                        { backgroundColor: theme.backgroundSelected },
+                        pressed && styles.pressed,
+                      ]}>
+                      <ThemedText type="smallBold" themeColor="accent">
+                        Reset Overrides
+                      </ThemedText>
+                    </Pressable>
+                  )}
+                </View>
+              )}
             </View>
           </View>
 
@@ -1025,6 +1457,67 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     fontWeight: '600',
+  },
+  difficultyHeader: {
+    gap: 2,
+  },
+  difficultySegmentWrap: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: 12,
+    gap: 4,
+  },
+  difficultySegmentBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  difficultySummaryBox: {
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 4,
+  },
+  difficultySummaryText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  overrideNotice: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+  },
+  devTuningToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    paddingVertical: 2,
+  },
+  devTuningTitleWrap: {
+    flex: 1,
+    gap: 1,
+  },
+  devTuningBody: {
+    gap: 12,
+    paddingTop: 4,
+  },
+  tuneValuePill: {
+    minWidth: 58,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  resetOverridesBtn: {
+    paddingVertical: 11,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginTop: 2,
   },
   resetTodayBtn: {
     paddingVertical: 13,

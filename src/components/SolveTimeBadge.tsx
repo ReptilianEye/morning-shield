@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 
 import { ThemedText } from '@/components/themed-text';
+import { DIFFICULTY_META, DifficultyLevel } from '@/constants/difficulty';
 import { useTheme } from '@/hooks/use-theme';
 import { formatSolveSummary, SolveTimeStats } from '@/store/useMorningStore';
 
@@ -9,6 +10,7 @@ interface SolveTimeBadgeProps {
   elapsedMs: number;
   isNewBest: boolean;
   stats: SolveTimeStats;
+  difficulty?: DifficultyLevel;
   darkSurface?: boolean;
 }
 
@@ -19,10 +21,14 @@ export function SolveTimeBadge({
   elapsedMs,
   isNewBest,
   stats,
+  difficulty,
   darkSurface = false,
 }: SolveTimeBadgeProps) {
   const theme = useTheme();
-  const summary = formatSolveSummary(elapsedMs, stats, isNewBest);
+  const rawSummary = formatSolveSummary(elapsedMs, stats, isNewBest);
+  const summary = difficulty
+    ? `${DIFFICULTY_META[difficulty].shortLabel} · ${rawSummary}`
+    : rawSummary;
   const tintColor = darkSurface ? '#4ADE80' : theme.success;
   const backgroundColor = darkSurface ? 'rgba(34, 197, 94, 0.18)' : theme.successSoft;
   const borderColor = darkSurface ? 'rgba(74, 222, 128, 0.35)' : 'transparent';

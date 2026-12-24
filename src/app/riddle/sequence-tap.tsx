@@ -14,6 +14,7 @@ import { SymbolView } from 'expo-symbols';
 import { SolveTimeBadge } from '@/components/SolveTimeBadge';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { DIFFICULTY_META, resolveDifficultyParams } from '@/constants/difficulty';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useSolveTimer } from '@/hooks/useSolveTimer';
 import { useTheme } from '@/hooks/use-theme';
@@ -24,18 +25,30 @@ import {
   useMorningStore,
 } from '@/store/useMorningStore';
 
-const TOTAL_TILES = 20;
-const TILE_SIZE = 50;
 const ARENA_PADDING = 14;
 const CELL_MARGIN = 4;
 
 type SequenceContentMode = 'numbers' | 'letters';
 type SequenceDirection = 'asc' | 'desc';
 
-const NUMBER_VALUES = Array.from({ length: TOTAL_TILES }, (_, i) => String(i + 1));
-const LETTER_VALUES = Array.from({ length: TOTAL_TILES }, (_, i) =>
-  String.fromCharCode(65 + i)
-);
+interface SequenceGridLayout {
+  cols: number;
+  rows: number;
+  tileSize: number;
+}
+
+function getSequenceGridLayout(totalTiles: number): SequenceGridLayout {
+  if (totalTiles <= 12) return { cols: 4, rows: 4, tileSize: 54 };
+  if (totalTiles <= 20) return { cols: 4, rows: 6, tileSize: 50 };
+  return { cols: 5, rows: 6, tileSize: 44 };
+}
+
+function getSequenceValues(mode: SequenceContentMode, totalTiles: number): string[] {
+  if (mode === 'numbers') {
+    return Array.from({ length: totalTiles }, (_, i) => String(i + 1));
+  }
+  return Array.from({ length: totalTiles }, (_, i) => String.fromCharCode(65 + i));
+}
 
 interface SequenceTile {
   value: string;
@@ -45,9 +58,10 @@ interface SequenceTile {
 
 function getOrderedSequence(
   mode: SequenceContentMode,
-  direction: SequenceDirection
+  direction: SequenceDirection,
+  totalTiles: number
 ): string[] {
-  const base = mode === 'numbers' ? NUMBER_VALUES : LETTER_VALUES;
+  const base = getSequenceValues(mode, totalTiles);
   return direction === 'asc' ? base : [...base].reverse();
 }
 
@@ -60,18 +74,19 @@ function pickRandomDirection(): SequenceDirection {
 }
 
 /**
- * Places 20 shuffled number or letter tiles across a 4x6 jittered grid (choosing 20 of 24 cells)
- * so tiles scatter organically in 2D without ever overlapping.
+ * Places shuffled number or letter tiles across a jittered grid so tiles scatter
+ * organically in 2D without ever overlapping.
  */
 function generateShuffledTiles(
   width: number,
   height: number,
-  mode: SequenceContentMode
+  mode: SequenceContentMode,
+  totalTiles: number,
+  layout: SequenceGridLayout
 ): SequenceTile[] {
-  const cols = 4;
-  const rows = 6;
-  const innerW = Math.max(TILE_SIZE * cols, width - ARENA_PADDING * 2);
-  const innerH = Math.max(TILE_SIZE * rows, height - ARENA_PADDING * 2);
+  const { cols, rows, tileSize } = layout;
+  const innerW = Math.max(tileSize * cols, width - ARENA_PADDING * 2);
+  const innerH = Math.max(tileSize * rows, height - ARENA_PADDING * 2);
   const cellW = innerW / cols;
   const cellH = innerH / rows;
 
@@ -87,14 +102,14 @@ function generateShuffledTiles(
     [cells[i], cells[j]] = [cells[j], cells[i]];
   }
 
-  const values = [...(mode === 'numbers' ? NUMBER_VALUES : LETTER_VALUES)];
+  const values = [...getSequenceValues(mode, totalTiles)];
   for (let i = values.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [values[i], values[j]] = [values[j], values[i]];
   }
 
-  const jitterXMax = Math.max(0, cellW - TILE_SIZE - CELL_MARGIN * 2);
-  const jitterYMax = Math.max(0, cellH - TILE_SIZE - CELL_MARGIN * 2);
+  const jitterXMax = Math.max(0, cellW - tileSize - CELL_MARGIN * 2);
+  const jitterYMax = Math.max(0, cellH - tileSize - CELL_MARGIN * 2);
 
   return values.map((value, idx) => {
     const { col, row } = cells[idx];
@@ -106,6 +121,7 @@ function generateShuffledTiles(
 
 interface TileViewProps {
   tile: SequenceTile;
+  tileSize: number;
   contentMode: SequenceContentMode;
   isCleared: boolean;
   isWrongFlash: boolean;
@@ -114,6 +130,7 @@ interface TileViewProps {
 
 function SequenceTileButton({
   tile,
+  tileSize,
   contentMode,
   isCleared,
   isWrongFlash,
@@ -165,6 +182,8 @@ function SequenceTileButton({
         {
           left: tile.x,
           top: tile.y,
+          width: tileSize,
+          height: tileSize,
         },
       ]}>
       <Pressable
@@ -175,6 +194,9 @@ function SequenceTileButton({
         style={({ pressed }) => [
           styles.tileButton,
           {
+            width: tileSize,
+            height: tileSize,
+            borderRadius: tileSize < 48 ? 13 : 16,
             backgroundColor: isWrongFlash ? 'rgba(239, 68, 68, 0.16)' : theme.card,
             borderColor: isWrongFlash ? '#EF4444' : theme.border,
           },
@@ -199,6 +221,28 @@ const MODE_OPTIONS: { id: SequenceContentMode; badge: string; label: string }[] 
 ];
 
 export default function SequenceTapRiddleScreen() {
+  const difficulty = useMorningStore((state) => state.difficulty);
+  const developerOverrides = useMorningStore((state) => state.developerOverrides);
+  const totalTiles = useMemo(
+    () => resolveDifficultyParams(difficulty, developerOverrides).sequenceTap.tileCount,
+    [difficulty, developerOverrides]
+  );
+
+  return (
+    <SequenceTapRiddleInner
+      key={`${difficulty}-${totalTiles}`}
+      difficulty={difficulty}
+      totalTiles={totalTiles}
+    />
+  );
+}
+
+interface SequenceTapRiddleInnerProps {
+  difficulty: ReturnType<typeof useMorningStore.getState>['difficulty'];
+  totalTiles: number;
+}
+
+function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInnerProps) {
   const theme = useTheme();
   const markRiddleSolved = useMorningStore((state) => state.markRiddleSolved);
   const shieldEnabled = useMorningStore((state) => state.shieldEnabled);
@@ -208,8 +252,14 @@ export default function SequenceTapRiddleScreen() {
 
   const isLockedMode =
     shieldEnabled && isWithinWakeWindow(wakeWindow) && lastSolvedDate !== getLocalDateKey();
-  const { solveResult, completeSolve, resetTimer } = useSolveTimer('sequence-tap');
-  const solveStats = useMemo(() => getSolveTimeStats(solveTimes, 'sequence-tap'), [solveTimes]);
+  const { solveResult, completeSolve, resetTimer } = useSolveTimer('sequence-tap', difficulty);
+  const solveStats = useMemo(
+    () => getSolveTimeStats(solveTimes, 'sequence-tap', undefined, difficulty),
+    [solveTimes, difficulty]
+  );
+  const difficultyMeta = DIFFICULTY_META[difficulty];
+  const gridLayout = useMemo(() => getSequenceGridLayout(totalTiles), [totalTiles]);
+  const lastLetter = String.fromCharCode(64 + totalTiles);
 
   const [contentMode, setContentMode] = useState<SequenceContentMode>(pickRandomMode);
   const [direction, setDirection] = useState<SequenceDirection>(pickRandomDirection);
@@ -228,15 +278,15 @@ export default function SequenceTapRiddleScreen() {
   }, [contentMode]);
 
   const sequence = useMemo(
-    () => getOrderedSequence(contentMode, direction),
-    [contentMode, direction]
+    () => getOrderedSequence(contentMode, direction, totalTiles),
+    [contentMode, direction, totalTiles]
   );
 
   const clearedCount = clearedValues.length;
   useEffect(() => {
     clearedCountRef.current = clearedCount;
   }, [clearedCount]);
-  const isCompleted = clearedCount >= TOTAL_TILES;
+  const isCompleted = clearedCount >= totalTiles;
   const expectedValue = sequence[clearedCount];
 
   useEffect(() => {
@@ -247,32 +297,41 @@ export default function SequenceTapRiddleScreen() {
     };
   }, []);
 
-  const handleArenaLayout = useCallback((event: LayoutChangeEvent) => {
-    const { width, height } = event.nativeEvent.layout;
-    if (width <= 0 || height <= 0) return;
+  const handleArenaLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const { width, height } = event.nativeEvent.layout;
+      if (width <= 0 || height <= 0) return;
 
-    const prevSize = arenaSizeRef.current;
-    const sizeChanged =
-      Math.abs(width - prevSize.width) > 2 || Math.abs(height - prevSize.height) > 2;
+      const prevSize = arenaSizeRef.current;
+      const sizeChanged =
+        Math.abs(width - prevSize.width) > 2 || Math.abs(height - prevSize.height) > 2;
 
-    if (!sizeChanged) return;
+      if (!sizeChanged) return;
 
-    arenaSizeRef.current = { width, height };
-    setArenaSize({ width, height });
+      arenaSizeRef.current = { width, height };
+      setArenaSize({ width, height });
 
-    setTiles((prev) => {
-      if (prev.length === 0 || clearedCountRef.current === 0) {
-        return generateShuffledTiles(width, height, contentModeRef.current);
-      }
-      const maxX = Math.max(ARENA_PADDING, width - ARENA_PADDING - TILE_SIZE);
-      const maxY = Math.max(ARENA_PADDING, height - ARENA_PADDING - TILE_SIZE);
-      return prev.map((t) => ({
-        ...t,
-        x: Math.max(ARENA_PADDING, Math.min(maxX, t.x)),
-        y: Math.max(ARENA_PADDING, Math.min(maxY, t.y)),
-      }));
-    });
-  }, []);
+      setTiles((prev) => {
+        if (prev.length === 0 || clearedCountRef.current === 0) {
+          return generateShuffledTiles(
+            width,
+            height,
+            contentModeRef.current,
+            totalTiles,
+            gridLayout
+          );
+        }
+        const maxX = Math.max(ARENA_PADDING, width - ARENA_PADDING - gridLayout.tileSize);
+        const maxY = Math.max(ARENA_PADDING, height - ARENA_PADDING - gridLayout.tileSize);
+        return prev.map((t) => ({
+          ...t,
+          x: Math.max(ARENA_PADDING, Math.min(maxX, t.x)),
+          y: Math.max(ARENA_PADDING, Math.min(maxY, t.y)),
+        }));
+      });
+    },
+    [gridLayout, totalTiles]
+  );
 
   const handleTilePress = useCallback(
     (value: string) => {
@@ -280,7 +339,7 @@ export default function SequenceTapRiddleScreen() {
 
       if (value === expectedValue) {
         const nextCount = clearedCount + 1;
-        if (nextCount >= TOTAL_TILES) {
+        if (nextCount >= totalTiles) {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
           setStatusMessage(
             contentMode === 'numbers'
@@ -320,7 +379,16 @@ export default function SequenceTapRiddleScreen() {
         }, 380);
       }
     },
-    [clearedCount, completeSolve, contentMode, direction, expectedValue, isCompleted, markRiddleSolved]
+    [
+      clearedCount,
+      completeSolve,
+      contentMode,
+      direction,
+      expectedValue,
+      isCompleted,
+      markRiddleSolved,
+      totalTiles,
+    ]
   );
 
   const handleSelectMode = useCallback(
@@ -340,10 +408,10 @@ export default function SequenceTapRiddleScreen() {
 
       const { width, height } = arenaSizeRef.current;
       if (width > 0 && height > 0) {
-        setTiles(generateShuffledTiles(width, height, nextMode));
+        setTiles(generateShuffledTiles(width, height, nextMode, totalTiles, gridLayout));
       }
     },
-    [contentMode, resetTimer]
+    [contentMode, gridLayout, resetTimer, totalTiles]
   );
 
   const handleReset = useCallback(() => {
@@ -363,27 +431,27 @@ export default function SequenceTapRiddleScreen() {
 
     const { width, height } = arenaSizeRef.current;
     if (width > 0 && height > 0) {
-      setTiles(generateShuffledTiles(width, height, nextMode));
+      setTiles(generateShuffledTiles(width, height, nextMode, totalTiles, gridLayout));
     }
-  }, [resetTimer]);
+  }, [gridLayout, resetTimer, totalTiles]);
 
   const defaultSubtitle =
     contentMode === 'numbers'
       ? direction === 'asc'
-        ? `Tap the numbers from 1 to ${TOTAL_TILES} in ascending order.`
-        : `Tap the numbers from ${TOTAL_TILES} down to 1 in descending order.`
+        ? `Tap the numbers from 1 to ${totalTiles} in ascending order.`
+        : `Tap the numbers from ${totalTiles} down to 1 in descending order.`
       : direction === 'asc'
-        ? 'Tap the letters from A to T in alphabetical order.'
-        : 'Tap the letters from T back to A in reverse alphabetical order.';
+        ? `Tap the letters from A to ${lastLetter} in alphabetical order.`
+        : `Tap the letters from ${lastLetter} back to A in reverse alphabetical order.`;
 
   const orderLabel =
     contentMode === 'numbers'
       ? direction === 'asc'
-        ? `Ascending (1 → ${TOTAL_TILES})`
-        : `Descending (${TOTAL_TILES} → 1)`
+        ? `Ascending (1 → ${totalTiles})`
+        : `Descending (${totalTiles} → 1)`
       : direction === 'asc'
-        ? 'Alphabetical (A → T)'
-        : 'Reverse (T → A)';
+        ? `Alphabetical (A → ${lastLetter})`
+        : `Reverse (${lastLetter} → A)`;
 
   const hintOrderLabel =
     contentMode === 'numbers'
@@ -396,8 +464,8 @@ export default function SequenceTapRiddleScreen() {
 
   const completionBody =
     contentMode === 'numbers'
-      ? `You cleared all ${TOTAL_TILES} numbers in ${direction === 'asc' ? 'ascending' : 'descending'} order.`
-      : `You cleared all ${TOTAL_TILES} letters in ${direction === 'asc' ? 'alphabetical' : 'reverse alphabetical'} order.`;
+      ? `You cleared all ${totalTiles} numbers in ${direction === 'asc' ? 'ascending' : 'descending'} order.`
+      : `You cleared all ${totalTiles} letters in ${direction === 'asc' ? 'alphabetical' : 'reverse alphabetical'} order.`;
 
   const progressColor = isCompleted ? theme.success : '#0D9488';
 
@@ -539,9 +607,16 @@ export default function SequenceTapRiddleScreen() {
                 }
               />
               <ThemedText type="smallBold">{orderLabel}</ThemedText>
+              <View style={[styles.difficultyPill, { backgroundColor: difficultyMeta.badgeBg }]}>
+                <ThemedText
+                  type="small"
+                  style={[styles.difficultyPillText, { color: difficultyMeta.tint }]}>
+                  {difficultyMeta.shortLabel}
+                </ThemedText>
+              </View>
             </View>
             <ThemedText type="smallBold" style={{ color: progressColor }}>
-              {isCompleted ? 'Done!' : `${clearedCount} / ${TOTAL_TILES}`}
+              {isCompleted ? 'Done!' : `${clearedCount} / ${totalTiles}`}
             </ThemedText>
           </View>
           <View style={[styles.progressTrack, { backgroundColor: theme.backgroundSelected }]}>
@@ -549,7 +624,7 @@ export default function SequenceTapRiddleScreen() {
               style={[
                 styles.progressFill,
                 {
-                  width: `${(clearedCount / TOTAL_TILES) * 100}%`,
+                  width: `${(clearedCount / totalTiles) * 100}%`,
                   backgroundColor: progressColor,
                 },
               ]}
@@ -574,17 +649,18 @@ export default function SequenceTapRiddleScreen() {
                 ...tile,
                 x: Math.max(
                   ARENA_PADDING,
-                  Math.min(arenaSize.width - ARENA_PADDING - TILE_SIZE, tile.x)
+                  Math.min(arenaSize.width - ARENA_PADDING - gridLayout.tileSize, tile.x)
                 ),
                 y: Math.max(
                   ARENA_PADDING,
-                  Math.min(arenaSize.height - ARENA_PADDING - TILE_SIZE, tile.y)
+                  Math.min(arenaSize.height - ARENA_PADDING - gridLayout.tileSize, tile.y)
                 ),
               };
               return (
                 <SequenceTileButton
                   key={`${contentMode}-${direction}-${tile.value}`}
                   tile={clampedTile}
+                  tileSize={gridLayout.tileSize}
                   contentMode={contentMode}
                   isCleared={clearedValues.includes(tile.value)}
                   isWrongFlash={wrongTileValue === tile.value}
@@ -612,6 +688,7 @@ export default function SequenceTapRiddleScreen() {
                   elapsedMs={solveResult.elapsedMs}
                   isNewBest={solveResult.isNewBest}
                   stats={solveStats}
+                  difficulty={solveResult.difficulty}
                 />
               )}
             </View>
@@ -662,7 +739,7 @@ export default function SequenceTapRiddleScreen() {
                   tintColor={theme.accent}
                   fallback={<ThemedText>✨</ThemedText>}
                 />
-                <ThemedText type="smallBold">Clear all {TOTAL_TILES}</ThemedText>
+                <ThemedText type="smallBold">Clear all {totalTiles}</ThemedText>
               </View>
             </View>
           )}
@@ -752,7 +829,18 @@ const styles = StyleSheet.create({
   orderTag: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
+  },
+  difficultyPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  difficultyPillText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
   },
   progressTrack: {
     height: 8,
@@ -772,13 +860,8 @@ const styles = StyleSheet.create({
   },
   tileWrapper: {
     position: 'absolute',
-    width: TILE_SIZE,
-    height: TILE_SIZE,
   },
   tileButton: {
-    width: TILE_SIZE,
-    height: TILE_SIZE,
-    borderRadius: 16,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',

@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { SolveHistoryCalendar } from '@/components/SolveHistoryCalendar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { DIFFICULTY_LEVELS, DIFFICULTY_META, DifficultyLevel } from '@/constants/difficulty';
 import { CHALLENGE_BY_ID, CHALLENGE_CATALOG } from '@/constants/riddles';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -15,6 +16,7 @@ import {
   formatDateKeyLabel,
   formatDurationMs,
   getLocalDateKey,
+  getRecordedDurationForDifficulty,
   getRiddleHistorySummary,
   parseLocalDateKey,
   RiddleId,
@@ -23,7 +25,8 @@ import {
 
 function resolveInitialRiddleId(
   paramRiddle: string | string[] | undefined,
-  solveTimes: ReturnType<typeof useMorningStore.getState>['solveTimes']
+  solveTimes: ReturnType<typeof useMorningStore.getState>['solveTimes'],
+  difficulty: DifficultyLevel
 ): RiddleId {
   const raw = Array.isArray(paramRiddle) ? paramRiddle[0] : paramRiddle;
   if (raw && raw in CHALLENGE_BY_ID) {
@@ -31,7 +34,7 @@ function resolveInitialRiddleId(
   }
 
   for (const item of CHALLENGE_CATALOG) {
-    if (getRiddleHistorySummary(solveTimes, item.id).totalDays > 0) {
+    if (getRiddleHistorySummary(solveTimes, item.id, difficulty).totalDays > 0) {
       return item.id;
     }
   }
@@ -42,14 +45,16 @@ export default function SolveHistoryScreen() {
   const theme = useTheme();
   const params = useLocalSearchParams<{ riddle?: string | string[] }>();
   const solveTimes = useMorningStore((state) => state.solveTimes);
+  const activeDifficulty = useMorningStore((state) => state.difficulty);
 
   const now = new Date();
   const todayKey = getLocalDateKey(now);
   const currentYear = now.getFullYear();
   const currentMonthIndex = now.getMonth();
 
+  const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyLevel>(activeDifficulty);
   const [selectedRiddleId, setSelectedRiddleId] = useState<RiddleId>(() =>
-    resolveInitialRiddleId(params.riddle, solveTimes)
+    resolveInitialRiddleId(params.riddle, solveTimes, activeDifficulty)
   );
   const [visibleMonth, setVisibleMonth] = useState(() => ({
     year: currentYear,
@@ -58,10 +63,11 @@ export default function SolveHistoryScreen() {
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
 
   const activeChallenge = CHALLENGE_BY_ID[selectedRiddleId];
+  const selectedDifficultyMeta = DIFFICULTY_META[selectedDifficulty];
 
   const summary = useMemo(
-    () => getRiddleHistorySummary(solveTimes, selectedRiddleId),
-    [solveTimes, selectedRiddleId]
+    () => getRiddleHistorySummary(solveTimes, selectedRiddleId, selectedDifficulty),
+    [solveTimes, selectedRiddleId, selectedDifficulty]
   );
 
   const dayCountsByRiddle = useMemo(() => {
@@ -74,33 +80,50 @@ export default function SolveHistoryScreen() {
     };
     for (const dayMap of Object.values(solveTimes)) {
       for (const item of CHALLENGE_CATALOG) {
-        const ms = dayMap?.[item.id];
-        if (typeof ms === 'number' && Number.isFinite(ms) && ms > 0) {
+        if (getRecordedDurationForDifficulty(dayMap?.[item.id], selectedDifficulty) !== null) {
           counts[item.id] += 1;
         }
       }
     }
     return counts;
-  }, [solveTimes]);
+  }, [solveTimes, selectedDifficulty]);
 
-  const selectedDayDuration = solveTimes[selectedDateKey]?.[selectedRiddleId];
-  const hasSelectedDayTime =
-    typeof selectedDayDuration === 'number' &&
-    Number.isFinite(selectedDayDuration) &&
-    selectedDayDuration > 0;
+  const dayCountsByDifficulty = useMemo(() => {
+    const counts: Record<DifficultyLevel, number> = {
+      easy: 0,
+      medium: 0,
+      hard: 0,
+    };
+    for (const dayMap of Object.values(solveTimes)) {
+      const record = dayMap?.[selectedRiddleId];
+      for (const level of DIFFICULTY_LEVELS) {
+        if (getRecordedDurationForDifficulty(record, level) !== null) {
+          counts[level] += 1;
+        }
+      }
+    }
+    return counts;
+  }, [solveTimes, selectedRiddleId]);
+
+  const selectedDayDuration = getRecordedDurationForDifficulty(
+    solveTimes[selectedDateKey]?.[selectedRiddleId],
+    selectedDifficulty
+  );
+  const hasSelectedDayTime = selectedDayDuration !== null;
 
   const otherRiddlesOnSelectedDay = useMemo(() => {
     const dayMap = solveTimes[selectedDateKey];
     if (!dayMap) return [];
-    return CHALLENGE_CATALOG.filter((item) => {
-      if (item.id === selectedRiddleId) return false;
-      const ms = dayMap[item.id];
-      return typeof ms === 'number' && Number.isFinite(ms) && ms > 0;
-    }).map((item) => ({
-      challenge: item,
-      durationMs: dayMap[item.id] as number,
-    }));
-  }, [solveTimes, selectedDateKey, selectedRiddleId]);
+    const results: { challenge: (typeof CHALLENGE_CATALOG)[number]; durationMs: number }[] = [];
+    for (const item of CHALLENGE_CATALOG) {
+      if (item.id === selectedRiddleId) continue;
+      const ms = getRecordedDurationForDifficulty(dayMap[item.id], selectedDifficulty);
+      if (ms !== null) {
+        results.push({ challenge: item, durationMs: ms });
+      }
+    }
+    return results;
+  }, [solveTimes, selectedDateKey, selectedRiddleId, selectedDifficulty]);
 
   const canGoNextMonth =
     visibleMonth.year < currentYear ||
@@ -238,6 +261,62 @@ export default function SolveHistoryScreen() {
             })}
           </ScrollView>
 
+          {/* Per-Difficulty Selector */}
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Filter history by difficulty"
+            style={[
+              styles.difficultyTabs,
+              { backgroundColor: theme.backgroundSelected },
+            ]}>
+            {DIFFICULTY_LEVELS.map((level) => {
+              const meta = DIFFICULTY_META[level];
+              const selected = level === selectedDifficulty;
+              const count = dayCountsByDifficulty[level];
+              return (
+                <Pressable
+                  key={level}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected }}
+                  accessibilityLabel={`${meta.label} difficulty${count > 0 ? `, ${count} days recorded` : ''}`}
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    setSelectedDifficulty(level);
+                  }}
+                  style={({ pressed }) => [
+                    styles.difficultyTabBtn,
+                    selected && {
+                      backgroundColor: theme.card,
+                      borderColor: meta.tint,
+                    },
+                    pressed && styles.pressed,
+                  ]}>
+                  <ThemedText
+                    type="smallBold"
+                    style={{ color: selected ? meta.tint : theme.textSecondary }}>
+                    {meta.label}
+                  </ThemedText>
+                  {count > 0 && (
+                    <View
+                      style={[
+                        styles.countBadge,
+                        { backgroundColor: selected ? meta.tint : theme.card },
+                      ]}>
+                      <ThemedText
+                        type="small"
+                        style={[
+                          styles.countBadgeText,
+                          { color: selected ? '#FFFFFF' : theme.textSecondary },
+                        ]}>
+                        {count}
+                      </ThemedText>
+                    </View>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+
           {/* KPI Summary Row */}
           <View style={styles.kpiRow}>
             <View
@@ -288,6 +367,7 @@ export default function SolveHistoryScreen() {
           {/* Interactive Monthly Calendar */}
           <SolveHistoryCalendar
             challenge={activeChallenge}
+            difficulty={selectedDifficulty}
             solveTimes={solveTimes}
             year={visibleMonth.year}
             monthIndex={visibleMonth.monthIndex}
@@ -317,7 +397,7 @@ export default function SolveHistoryScreen() {
                 <View style={styles.dayDetailTitleGroup}>
                   <ThemedText type="bigger">{formatDateKeyLabel(selectedDateKey)}</ThemedText>
                   <ThemedText type="small" themeColor="textSecondary">
-                    {activeChallenge.title}
+                    {activeChallenge.title} · {selectedDifficultyMeta.label}
                   </ThemedText>
                 </View>
 
@@ -390,7 +470,7 @@ export default function SolveHistoryScreen() {
                     { backgroundColor: theme.backgroundSelected },
                   ]}>
                   <ThemedText type="small" themeColor="textSecondary">
-                    No {activeChallenge.title} run recorded on this date.
+                    No {activeChallenge.title} ({selectedDifficultyMeta.label}) run recorded on this date.
                   </ThemedText>
                 </View>
               )}
@@ -510,7 +590,7 @@ export default function SolveHistoryScreen() {
                   fallback={<ThemedText style={styles.emptyEmoji}>{activeChallenge.fallbackEmoji}</ThemedText>}
                 />
                 <ThemedText type="bigger" style={styles.centerText}>
-                  No {activeChallenge.title} times yet
+                  No {activeChallenge.title} ({selectedDifficultyMeta.label}) times yet
                 </ThemedText>
                 <ThemedText type="small" themeColor="textSecondary" style={styles.centerText}>
                   Complete this challenge once to start tracking your daily speed on the calendar.
@@ -597,6 +677,23 @@ const styles = StyleSheet.create({
   riddleStrip: {
     gap: 8,
     paddingVertical: 2,
+  },
+  difficultyTabs: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: 12,
+    gap: 4,
+  },
+  difficultyTabBtn: {
+    flex: 1,
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
   riddleChip: {
     flexDirection: 'row',
