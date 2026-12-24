@@ -4,6 +4,30 @@ export const DIFFICULTY_LEVELS: readonly DifficultyLevel[] = ['easy', 'medium', 
 
 export const DEFAULT_DIFFICULTY: DifficultyLevel = 'medium';
 
+export type SequenceSize = 'small' | 'medium' | 'large';
+export type SequenceVariant = 'numbers-asc' | 'numbers-desc' | 'letters-asc' | 'letters-desc';
+
+export const SEQUENCE_SIZE_OPTIONS: readonly {
+  id: SequenceSize;
+  label: string;
+  tileCount: number;
+}[] = [
+  { id: 'small', label: 'Small', tileCount: 12 },
+  { id: 'medium', label: 'Medium', tileCount: 20 },
+  { id: 'large', label: 'Large', tileCount: 26 },
+] as const;
+
+export const SEQUENCE_VARIANT_OPTIONS: readonly {
+  id: SequenceVariant;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { id: 'numbers-asc', label: '1 → N', shortLabel: '1 → N' },
+  { id: 'numbers-desc', label: 'N → 1', shortLabel: 'N → 1' },
+  { id: 'letters-asc', label: 'A → Z', shortLabel: 'A → Z' },
+  { id: 'letters-desc', label: 'Z → A', shortLabel: 'Z → A' },
+] as const;
+
 export interface DifficultyMeta {
   id: DifficultyLevel;
   label: string;
@@ -42,14 +66,14 @@ export const DIFFICULTY_META: Record<DifficultyLevel, DifficultyMeta> = {
 
 export interface DifficultyParams {
   iceCat: {
-    maxHealth: number;
-    weakSpotCount: number;
-    shakeDamage: number;
-    weakSpotDamage: number;
-    chipDamage: number;
+    shakesRequired: number;
+    eagleCount: number;
   };
   sequenceTap: {
+    size: SequenceSize;
     tileCount: number;
+    allowedVariants: readonly SequenceVariant[];
+    variantSummary: string;
   };
   colorMatch: {
     similarityThreshold: number;
@@ -66,14 +90,14 @@ export interface DifficultyParams {
 export const DIFFICULTY_PRESETS: Record<DifficultyLevel, DifficultyParams> = {
   easy: {
     iceCat: {
-      maxHealth: 100,
-      weakSpotCount: 3,
-      shakeDamage: 18,
-      weakSpotDamage: 25,
-      chipDamage: 6,
+      shakesRequired: 4,
+      eagleCount: 3,
     },
     sequenceTap: {
+      size: 'small',
       tileCount: 12,
+      allowedVariants: ['numbers-asc'],
+      variantSummary: 'Small · 1→N',
     },
     colorMatch: {
       similarityThreshold: 75,
@@ -88,14 +112,14 @@ export const DIFFICULTY_PRESETS: Record<DifficultyLevel, DifficultyParams> = {
   },
   medium: {
     iceCat: {
-      maxHealth: 150,
-      weakSpotCount: 3,
-      shakeDamage: 15,
-      weakSpotDamage: 25,
-      chipDamage: 5,
+      shakesRequired: 6,
+      eagleCount: 4,
     },
     sequenceTap: {
+      size: 'medium',
       tileCount: 20,
+      allowedVariants: ['numbers-asc', 'letters-asc', 'numbers-desc'],
+      variantSummary: 'Medium · 1→N / A→Z / N→1',
     },
     colorMatch: {
       similarityThreshold: 80,
@@ -110,14 +134,14 @@ export const DIFFICULTY_PRESETS: Record<DifficultyLevel, DifficultyParams> = {
   },
   hard: {
     iceCat: {
-      maxHealth: 200,
-      weakSpotCount: 4,
-      shakeDamage: 12,
-      weakSpotDamage: 20,
-      chipDamage: 4,
+      shakesRequired: 8,
+      eagleCount: 6,
     },
     sequenceTap: {
+      size: 'large',
       tileCount: 26,
+      allowedVariants: ['letters-desc'],
+      variantSummary: 'Large · Z→A',
     },
     colorMatch: {
       similarityThreshold: 85,
@@ -133,14 +157,16 @@ export const DIFFICULTY_PRESETS: Record<DifficultyLevel, DifficultyParams> = {
 };
 
 export interface DeveloperDifficultyOverrides {
-  iceCatMaxHealth?: number;
+  iceCatShakes?: number;
+  iceCatEagles?: number;
   sequenceTapTileCount?: number;
   colorMatchThreshold?: number;
   balloonHoldSeconds?: number;
 }
 
 export const DEVELOPER_TUNING_LIMITS = {
-  iceCatMaxHealth: { min: 50, max: 300, step: 25 },
+  iceCatShakes: { min: 2, max: 12, step: 1 },
+  iceCatEagles: { min: 2, max: 8, step: 1 },
   sequenceTapTileCount: { min: 8, max: 26, step: 2 },
   colorMatchThreshold: { min: 65, max: 95, step: 5 },
   balloonHoldSeconds: { min: 2, max: 10, step: 1 },
@@ -162,10 +188,15 @@ export function resolveDifficultyParams(
 ): DifficultyParams {
   const preset = DIFFICULTY_PRESETS[difficulty];
 
-  const iceCatMaxHealth =
-    typeof overrides.iceCatMaxHealth === 'number' && Number.isFinite(overrides.iceCatMaxHealth)
-      ? clampOverrideValue(overrides.iceCatMaxHealth, DEVELOPER_TUNING_LIMITS.iceCatMaxHealth)
-      : preset.iceCat.maxHealth;
+  const iceCatShakes =
+    typeof overrides.iceCatShakes === 'number' && Number.isFinite(overrides.iceCatShakes)
+      ? clampOverrideValue(overrides.iceCatShakes, DEVELOPER_TUNING_LIMITS.iceCatShakes)
+      : preset.iceCat.shakesRequired;
+
+  const iceCatEagles =
+    typeof overrides.iceCatEagles === 'number' && Number.isFinite(overrides.iceCatEagles)
+      ? clampOverrideValue(overrides.iceCatEagles, DEVELOPER_TUNING_LIMITS.iceCatEagles)
+      : preset.iceCat.eagleCount;
 
   const sequenceTapTileCount =
     typeof overrides.sequenceTapTileCount === 'number' &&
@@ -196,10 +227,11 @@ export function resolveDifficultyParams(
 
   return {
     iceCat: {
-      ...preset.iceCat,
-      maxHealth: iceCatMaxHealth,
+      shakesRequired: iceCatShakes,
+      eagleCount: iceCatEagles,
     },
     sequenceTap: {
+      ...preset.sequenceTap,
       tileCount: sequenceTapTileCount,
     },
     colorMatch: {
@@ -218,7 +250,8 @@ export function resolveDifficultyParams(
 export function hasDeveloperOverrides(overrides?: DeveloperDifficultyOverrides): boolean {
   if (!overrides) return false;
   return (
-    typeof overrides.iceCatMaxHealth === 'number' ||
+    typeof overrides.iceCatShakes === 'number' ||
+    typeof overrides.iceCatEagles === 'number' ||
     typeof overrides.sequenceTapTileCount === 'number' ||
     typeof overrides.colorMatchThreshold === 'number' ||
     typeof overrides.balloonHoldSeconds === 'number'

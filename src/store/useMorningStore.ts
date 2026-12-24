@@ -14,8 +14,7 @@ export type RiddleId = 'ice-cat' | 'gyro-maze' | 'color-match' | 'sequence-tap' 
 export type RiddleChoice = RiddleId | 'random';
 
 export type DifficultySolveTimes = Partial<Record<DifficultyLevel, number>>;
-export type RiddleSolveRecord = number | DifficultySolveTimes;
-export type DailySolveTimes = Record<string, Partial<Record<RiddleId, RiddleSolveRecord>>>;
+export type DailySolveTimes = Record<string, Partial<Record<RiddleId, DifficultySolveTimes>>>;
 
 export interface SolveTimeStats {
   todayMs: number | null;
@@ -191,20 +190,13 @@ function isValidDuration(value: unknown): value is number {
 
 /**
  * Extracts a valid solve duration for the given difficulty tier.
- * Legacy numeric records (recorded before difficulty levels existed) map to DEFAULT_DIFFICULTY.
  */
 export function getRecordedDurationForDifficulty(
-  record: RiddleSolveRecord | undefined,
+  record: DifficultySolveTimes | undefined,
   difficulty: DifficultyLevel = DEFAULT_DIFFICULTY
 ): number | null {
-  if (typeof record === 'number') {
-    return difficulty === DEFAULT_DIFFICULTY && isValidDuration(record) ? record : null;
-  }
-  if (record && typeof record === 'object') {
-    const value = record[difficulty];
-    return isValidDuration(value) ? value : null;
-  }
-  return null;
+  const value = record?.[difficulty];
+  return isValidDuration(value) ? value : null;
 }
 
 /**
@@ -522,29 +514,16 @@ export const useMorningStore = create<MorningState>()(
         const tier = difficulty ?? get().difficulty;
         set((state) => {
           const dayTimes = state.solveTimes[dateKey] ?? {};
-          const existingRecord = dayTimes[riddleId];
-          const normalizedRecord: DifficultySolveTimes =
-            typeof existingRecord === 'number'
-              ? isValidDuration(existingRecord)
-                ? { [DEFAULT_DIFFICULTY]: existingRecord }
-                : {}
-              : existingRecord && typeof existingRecord === 'object'
-                ? { ...existingRecord }
-                : {};
-          const existingTierMs = normalizedRecord[tier];
-          const nextMs =
-            typeof existingTierMs === 'number' &&
-            Number.isFinite(existingTierMs) &&
-            existingTierMs > 0
-              ? Math.min(existingTierMs, roundedMs)
-              : roundedMs;
-          normalizedRecord[tier] = nextMs;
+          const existingRecord: DifficultySolveTimes = { ...(dayTimes[riddleId] ?? {}) };
+          const existingTierMs = existingRecord[tier];
+          existingRecord[tier] =
+            isValidDuration(existingTierMs) ? Math.min(existingTierMs, roundedMs) : roundedMs;
           return {
             solveTimes: {
               ...state.solveTimes,
               [dateKey]: {
                 ...dayTimes,
-                [riddleId]: normalizedRecord,
+                [riddleId]: existingRecord,
               },
             },
           };

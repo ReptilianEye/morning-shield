@@ -616,7 +616,7 @@ export default function SettingsDialogScreen() {
                   { backgroundColor: theme.backgroundSelected },
                 ]}>
                 <ThemedText type="small" themeColor="textSecondary" style={styles.difficultySummaryText}>
-                  {`Ice Cat ${effectiveParams.iceCat.maxHealth} HP · Sequence ${effectiveParams.sequenceTap.tileCount} · Color ${effectiveParams.colorMatch.similarityThreshold}% · Balloon ${effectiveParams.blowUpABalloon.holdSeconds}s`}
+                  {`Ice Cat ${effectiveParams.iceCat.shakesRequired} shakes + ${effectiveParams.iceCat.eagleCount} eagles · Sequence ${effectiveParams.sequenceTap.variantSummary} (${effectiveParams.sequenceTap.tileCount}) · Color ${effectiveParams.colorMatch.similarityThreshold}% · Balloon ${effectiveParams.blowUpABalloon.holdSeconds}s`}
                 </ThemedText>
                 {overridesActive && (
                   <ThemedText type="small" style={[styles.overrideNotice, { color: theme.accent }]}>
@@ -655,26 +655,26 @@ export default function SettingsDialogScreen() {
 
               {showDevTuning && (
                 <View style={styles.devTuningBody}>
-                  {/* Ice Cat HP */}
+                  {/* Ice Cat Shakes */}
                   <View style={styles.timeRow}>
                     <View style={styles.timeLabelGroup}>
-                      <ThemedText type="smallBold">Ice Cat HP</ThemedText>
+                      <ThemedText type="smallBold">Ice Cat Shakes</ThemedText>
                       <ThemedText type="small" themeColor="textSecondary">
-                        {DEVELOPER_TUNING_LIMITS.iceCatMaxHealth.min}–{DEVELOPER_TUNING_LIMITS.iceCatMaxHealth.max} HP
+                        {DEVELOPER_TUNING_LIMITS.iceCatShakes.min}–{DEVELOPER_TUNING_LIMITS.iceCatShakes.max} shakes
                       </ThemedText>
                     </View>
                     <View style={styles.stepperGroup}>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="Decrease Ice Cat HP"
+                        accessibilityLabel="Decrease Ice Cat shakes"
                         onPress={() => {
                           Haptics.selectionAsync().catch(() => {});
                           setDeveloperOverride(
-                            'iceCatMaxHealth',
+                            'iceCatShakes',
                             clampOverrideValue(
-                              effectiveParams.iceCat.maxHealth -
-                                DEVELOPER_TUNING_LIMITS.iceCatMaxHealth.step,
-                              DEVELOPER_TUNING_LIMITS.iceCatMaxHealth
+                              effectiveParams.iceCat.shakesRequired -
+                                DEVELOPER_TUNING_LIMITS.iceCatShakes.step,
+                              DEVELOPER_TUNING_LIMITS.iceCatShakes
                             )
                           );
                         }}
@@ -696,20 +696,93 @@ export default function SettingsDialogScreen() {
                           { backgroundColor: theme.backgroundSelected },
                         ]}>
                         <ThemedText type="smallBold" style={styles.timeValue}>
-                          {effectiveParams.iceCat.maxHealth}
+                          {effectiveParams.iceCat.shakesRequired}
                         </ThemedText>
                       </View>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="Increase Ice Cat HP"
+                        accessibilityLabel="Increase Ice Cat shakes"
                         onPress={() => {
                           Haptics.selectionAsync().catch(() => {});
                           setDeveloperOverride(
-                            'iceCatMaxHealth',
+                            'iceCatShakes',
                             clampOverrideValue(
-                              effectiveParams.iceCat.maxHealth +
-                                DEVELOPER_TUNING_LIMITS.iceCatMaxHealth.step,
-                              DEVELOPER_TUNING_LIMITS.iceCatMaxHealth
+                              effectiveParams.iceCat.shakesRequired +
+                                DEVELOPER_TUNING_LIMITS.iceCatShakes.step,
+                              DEVELOPER_TUNING_LIMITS.iceCatShakes
+                            )
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          styles.stepBtn,
+                          { backgroundColor: theme.backgroundSelected },
+                          pressed && styles.pressed,
+                        ]}>
+                        <SymbolView
+                          name={{ ios: 'plus' }}
+                          size={13}
+                          tintColor={theme.text}
+                          fallback={<ThemedText type="smallBold">+</ThemedText>}
+                        />
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {/* Ice Cat Eagles */}
+                  <View style={styles.timeRow}>
+                    <View style={styles.timeLabelGroup}>
+                      <ThemedText type="smallBold">Ice Cat Eagles</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {DEVELOPER_TUNING_LIMITS.iceCatEagles.min}–{DEVELOPER_TUNING_LIMITS.iceCatEagles.max} eagles
+                      </ThemedText>
+                    </View>
+                    <View style={styles.stepperGroup}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Decrease Ice Cat eagles"
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setDeveloperOverride(
+                            'iceCatEagles',
+                            clampOverrideValue(
+                              effectiveParams.iceCat.eagleCount -
+                                DEVELOPER_TUNING_LIMITS.iceCatEagles.step,
+                              DEVELOPER_TUNING_LIMITS.iceCatEagles
+                            )
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          styles.stepBtn,
+                          { backgroundColor: theme.backgroundSelected },
+                          pressed && styles.pressed,
+                        ]}>
+                        <SymbolView
+                          name={{ ios: 'minus' }}
+                          size={13}
+                          tintColor={theme.text}
+                          fallback={<ThemedText type="smallBold">−</ThemedText>}
+                        />
+                      </Pressable>
+                      <View
+                        style={[
+                          styles.tuneValuePill,
+                          { backgroundColor: theme.backgroundSelected },
+                        ]}>
+                        <ThemedText type="smallBold" style={styles.timeValue}>
+                          {effectiveParams.iceCat.eagleCount}
+                        </ThemedText>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Increase Ice Cat eagles"
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setDeveloperOverride(
+                            'iceCatEagles',
+                            clampOverrideValue(
+                              effectiveParams.iceCat.eagleCount +
+                                DEVELOPER_TUNING_LIMITS.iceCatEagles.step,
+                              DEVELOPER_TUNING_LIMITS.iceCatEagles
                             )
                           );
                         }}

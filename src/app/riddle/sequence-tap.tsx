@@ -14,7 +14,13 @@ import { SymbolView } from 'expo-symbols';
 import { SolveTimeBadge } from '@/components/SolveTimeBadge';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { DIFFICULTY_META, resolveDifficultyParams } from '@/constants/difficulty';
+import {
+  DIFFICULTY_META,
+  resolveDifficultyParams,
+  SEQUENCE_SIZE_OPTIONS,
+  SEQUENCE_VARIANT_OPTIONS,
+  SequenceVariant,
+} from '@/constants/difficulty';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useSolveTimer } from '@/hooks/useSolveTimer';
 import { useTheme } from '@/hooks/use-theme';
@@ -65,12 +71,25 @@ function getOrderedSequence(
   return direction === 'asc' ? base : [...base].reverse();
 }
 
-function pickRandomMode(): SequenceContentMode {
-  return Math.random() < 0.5 ? 'numbers' : 'letters';
+function variantToParts(variant: SequenceVariant): {
+  mode: SequenceContentMode;
+  direction: SequenceDirection;
+} {
+  switch (variant) {
+    case 'numbers-asc':
+      return { mode: 'numbers', direction: 'asc' };
+    case 'numbers-desc':
+      return { mode: 'numbers', direction: 'desc' };
+    case 'letters-asc':
+      return { mode: 'letters', direction: 'asc' };
+    case 'letters-desc':
+      return { mode: 'letters', direction: 'desc' };
+  }
 }
 
-function pickRandomDirection(): SequenceDirection {
-  return Math.random() < 0.5 ? 'asc' : 'desc';
+function pickRandomVariant(allowed: readonly SequenceVariant[]): SequenceVariant {
+  if (allowed.length === 0) return 'numbers-asc';
+  return allowed[Math.floor(Math.random() * allowed.length)];
 }
 
 /**
@@ -215,34 +234,35 @@ function SequenceTileButton({
   );
 }
 
-const MODE_OPTIONS: { id: SequenceContentMode; badge: string; label: string }[] = [
-  { id: 'numbers', badge: '123', label: 'Numbers' },
-  { id: 'letters', badge: 'ABC', label: 'Letters' },
-];
-
 export default function SequenceTapRiddleScreen() {
   const difficulty = useMorningStore((state) => state.difficulty);
   const developerOverrides = useMorningStore((state) => state.developerOverrides);
-  const totalTiles = useMemo(
-    () => resolveDifficultyParams(difficulty, developerOverrides).sequenceTap.tileCount,
+  const seqPreset = useMemo(
+    () => resolveDifficultyParams(difficulty, developerOverrides).sequenceTap,
     [difficulty, developerOverrides]
   );
 
   return (
     <SequenceTapRiddleInner
-      key={`${difficulty}-${totalTiles}`}
+      key={`${difficulty}-${seqPreset.tileCount}`}
       difficulty={difficulty}
-      totalTiles={totalTiles}
+      initialTileCount={seqPreset.tileCount}
+      allowedVariants={seqPreset.allowedVariants}
     />
   );
 }
 
 interface SequenceTapRiddleInnerProps {
   difficulty: ReturnType<typeof useMorningStore.getState>['difficulty'];
-  totalTiles: number;
+  initialTileCount: number;
+  allowedVariants: readonly SequenceVariant[];
 }
 
-function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInnerProps) {
+function SequenceTapRiddleInner({
+  difficulty,
+  initialTileCount,
+  allowedVariants,
+}: SequenceTapRiddleInnerProps) {
   const theme = useTheme();
   const markRiddleSolved = useMorningStore((state) => state.markRiddleSolved);
   const shieldEnabled = useMorningStore((state) => state.shieldEnabled);
@@ -258,11 +278,15 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
     [solveTimes, difficulty]
   );
   const difficultyMeta = DIFFICULTY_META[difficulty];
-  const gridLayout = useMemo(() => getSequenceGridLayout(totalTiles), [totalTiles]);
-  const lastLetter = String.fromCharCode(64 + totalTiles);
 
-  const [contentMode, setContentMode] = useState<SequenceContentMode>(pickRandomMode);
-  const [direction, setDirection] = useState<SequenceDirection>(pickRandomDirection);
+  const [tileCount, setTileCount] = useState(initialTileCount);
+  const [variant, setVariant] = useState<SequenceVariant>(() =>
+    pickRandomVariant(allowedVariants)
+  );
+  const { mode: contentMode, direction } = variantToParts(variant);
+  const gridLayout = useMemo(() => getSequenceGridLayout(tileCount), [tileCount]);
+  const lastLetter = String.fromCharCode(64 + tileCount);
+
   const [arenaSize, setArenaSize] = useState({ width: 0, height: 0 });
   const [tiles, setTiles] = useState<SequenceTile[]>([]);
   const [clearedValues, setClearedValues] = useState<string[]>([]);
@@ -278,15 +302,15 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
   }, [contentMode]);
 
   const sequence = useMemo(
-    () => getOrderedSequence(contentMode, direction, totalTiles),
-    [contentMode, direction, totalTiles]
+    () => getOrderedSequence(contentMode, direction, tileCount),
+    [contentMode, direction, tileCount]
   );
 
   const clearedCount = clearedValues.length;
   useEffect(() => {
     clearedCountRef.current = clearedCount;
   }, [clearedCount]);
-  const isCompleted = clearedCount >= totalTiles;
+  const isCompleted = clearedCount >= tileCount;
   const expectedValue = sequence[clearedCount];
 
   useEffect(() => {
@@ -317,7 +341,7 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
             width,
             height,
             contentModeRef.current,
-            totalTiles,
+            tileCount,
             gridLayout
           );
         }
@@ -330,7 +354,7 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
         }));
       });
     },
-    [gridLayout, totalTiles]
+    [gridLayout, tileCount]
   );
 
   const handleTilePress = useCallback(
@@ -339,7 +363,7 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
 
       if (value === expectedValue) {
         const nextCount = clearedCount + 1;
-        if (nextCount >= totalTiles) {
+        if (nextCount >= tileCount) {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
           setStatusMessage(
             contentMode === 'numbers'
@@ -387,20 +411,46 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
       expectedValue,
       isCompleted,
       markRiddleSolved,
-      totalTiles,
+      tileCount,
     ]
   );
 
-  const handleSelectMode = useCallback(
-    (nextMode: SequenceContentMode) => {
-      if (nextMode === contentMode) return;
+  const handleSelectSize = useCallback(
+    (nextTileCount: number) => {
+      if (nextTileCount === tileCount) return;
       Haptics.selectionAsync().catch(() => {});
       if (wrongTimerRef.current) {
         clearTimeout(wrongTimerRef.current);
         wrongTimerRef.current = null;
       }
-      contentModeRef.current = nextMode;
-      setContentMode(nextMode);
+      setTileCount(nextTileCount);
+      setClearedValues([]);
+      setWrongTileValue(null);
+      setStatusMessage(null);
+      resetTimer();
+
+      const nextLayout = getSequenceGridLayout(nextTileCount);
+      const { width, height } = arenaSizeRef.current;
+      if (width > 0 && height > 0) {
+        setTiles(
+          generateShuffledTiles(width, height, contentModeRef.current, nextTileCount, nextLayout)
+        );
+      }
+    },
+    [resetTimer, tileCount]
+  );
+
+  const handleSelectVariant = useCallback(
+    (nextVariant: SequenceVariant) => {
+      if (nextVariant === variant) return;
+      Haptics.selectionAsync().catch(() => {});
+      if (wrongTimerRef.current) {
+        clearTimeout(wrongTimerRef.current);
+        wrongTimerRef.current = null;
+      }
+      const nextParts = variantToParts(nextVariant);
+      contentModeRef.current = nextParts.mode;
+      setVariant(nextVariant);
       setClearedValues([]);
       setWrongTileValue(null);
       setStatusMessage(null);
@@ -408,22 +458,17 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
 
       const { width, height } = arenaSizeRef.current;
       if (width > 0 && height > 0) {
-        setTiles(generateShuffledTiles(width, height, nextMode, totalTiles, gridLayout));
+        setTiles(generateShuffledTiles(width, height, nextParts.mode, tileCount, gridLayout));
       }
     },
-    [contentMode, gridLayout, resetTimer, totalTiles]
+    [gridLayout, resetTimer, tileCount, variant]
   );
 
   const handleReset = useCallback(() => {
-    const nextMode = pickRandomMode();
-    const nextDirection = pickRandomDirection();
     if (wrongTimerRef.current) {
       clearTimeout(wrongTimerRef.current);
       wrongTimerRef.current = null;
     }
-    contentModeRef.current = nextMode;
-    setContentMode(nextMode);
-    setDirection(nextDirection);
     setClearedValues([]);
     setWrongTileValue(null);
     setStatusMessage(null);
@@ -431,15 +476,17 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
 
     const { width, height } = arenaSizeRef.current;
     if (width > 0 && height > 0) {
-      setTiles(generateShuffledTiles(width, height, nextMode, totalTiles, gridLayout));
+      setTiles(
+        generateShuffledTiles(width, height, contentModeRef.current, tileCount, gridLayout)
+      );
     }
-  }, [gridLayout, resetTimer, totalTiles]);
+  }, [gridLayout, resetTimer, tileCount]);
 
   const defaultSubtitle =
     contentMode === 'numbers'
       ? direction === 'asc'
-        ? `Tap the numbers from 1 to ${totalTiles} in ascending order.`
-        : `Tap the numbers from ${totalTiles} down to 1 in descending order.`
+        ? `Tap the numbers from 1 to ${tileCount} in ascending order.`
+        : `Tap the numbers from ${tileCount} down to 1 in descending order.`
       : direction === 'asc'
         ? `Tap the letters from A to ${lastLetter} in alphabetical order.`
         : `Tap the letters from ${lastLetter} back to A in reverse alphabetical order.`;
@@ -447,8 +494,8 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
   const orderLabel =
     contentMode === 'numbers'
       ? direction === 'asc'
-        ? `Ascending (1 → ${totalTiles})`
-        : `Descending (${totalTiles} → 1)`
+        ? `Ascending (1 → ${tileCount})`
+        : `Descending (${tileCount} → 1)`
       : direction === 'asc'
         ? `Alphabetical (A → ${lastLetter})`
         : `Reverse (${lastLetter} → A)`;
@@ -464,8 +511,8 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
 
   const completionBody =
     contentMode === 'numbers'
-      ? `You cleared all ${totalTiles} numbers in ${direction === 'asc' ? 'ascending' : 'descending'} order.`
-      : `You cleared all ${totalTiles} letters in ${direction === 'asc' ? 'alphabetical' : 'reverse alphabetical'} order.`;
+      ? `You cleared all ${tileCount} numbers in ${direction === 'asc' ? 'ascending' : 'descending'} order.`
+      : `You cleared all ${tileCount} letters in ${direction === 'asc' ? 'alphabetical' : 'reverse alphabetical'} order.`;
 
   const progressColor = isCompleted ? theme.success : '#0D9488';
 
@@ -550,22 +597,23 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
             styles.progressCard,
             { backgroundColor: theme.card, borderColor: theme.border },
           ]}>
+          {/* Size Selector */}
           <View
             accessibilityRole="radiogroup"
-            accessibilityLabel="Sequence mode"
+            accessibilityLabel="Board size"
             style={[
               styles.modeSegmentedControl,
               { backgroundColor: theme.backgroundSelected },
             ]}>
-            {MODE_OPTIONS.map((option) => {
-              const selected = contentMode === option.id;
+            {SEQUENCE_SIZE_OPTIONS.map((option) => {
+              const selected = tileCount === option.tileCount;
               return (
                 <Pressable
                   key={option.id}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: selected }}
-                  accessibilityLabel={`${option.label} mode`}
-                  onPress={() => handleSelectMode(option.id)}
+                  accessibilityLabel={`${option.label} size, ${option.tileCount} tiles`}
+                  onPress={() => handleSelectSize(option.tileCount)}
                   style={({ pressed }) => [
                     styles.modeSegmentButton,
                     selected && [
@@ -576,16 +624,51 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
                   ]}>
                   <ThemedText
                     type="smallBold"
+                    themeColor={selected ? 'text' : 'textSecondary'}>
+                    {option.label}
+                  </ThemedText>
+                  <ThemedText
+                    type="small"
                     style={[
                       styles.modeSegmentBadge,
                       { color: selected ? '#0D9488' : theme.textSecondary },
                     ]}>
-                    {option.badge}
+                    {option.tileCount}
                   </ThemedText>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* Sequence Type Selector */}
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Sequence type"
+            style={[
+              styles.modeSegmentedControl,
+              { backgroundColor: theme.backgroundSelected },
+            ]}>
+            {SEQUENCE_VARIANT_OPTIONS.map((option) => {
+              const selected = variant === option.id;
+              return (
+                <Pressable
+                  key={option.id}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected }}
+                  accessibilityLabel={`Sequence type ${option.label}`}
+                  onPress={() => handleSelectVariant(option.id)}
+                  style={({ pressed }) => [
+                    styles.typeSegmentButton,
+                    selected && [
+                      styles.modeSegmentButtonActive,
+                      { backgroundColor: theme.card, borderColor: theme.border },
+                    ],
+                    pressed && !selected && styles.pressed,
+                  ]}>
                   <ThemedText
                     type="smallBold"
-                    themeColor={selected ? 'text' : 'textSecondary'}>
-                    {option.label}
+                    style={{ color: selected ? '#0D9488' : theme.textSecondary }}>
+                    {option.shortLabel}
                   </ThemedText>
                 </Pressable>
               );
@@ -616,7 +699,7 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
               </View>
             </View>
             <ThemedText type="smallBold" style={{ color: progressColor }}>
-              {isCompleted ? 'Done!' : `${clearedCount} / ${totalTiles}`}
+              {isCompleted ? 'Done!' : `${clearedCount} / ${tileCount}`}
             </ThemedText>
           </View>
           <View style={[styles.progressTrack, { backgroundColor: theme.backgroundSelected }]}>
@@ -624,7 +707,7 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
               style={[
                 styles.progressFill,
                 {
-                  width: `${(clearedCount / totalTiles) * 100}%`,
+                  width: `${(clearedCount / tileCount) * 100}%`,
                   backgroundColor: progressColor,
                 },
               ]}
@@ -739,7 +822,7 @@ function SequenceTapRiddleInner({ difficulty, totalTiles }: SequenceTapRiddleInn
                   tintColor={theme.accent}
                   fallback={<ThemedText>✨</ThemedText>}
                 />
-                <ThemedText type="smallBold">Clear all {totalTiles}</ThemedText>
+                <ThemedText type="smallBold">Clear all {tileCount}</ThemedText>
               </View>
             </View>
           )}
@@ -815,6 +898,16 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.06,
     shadowRadius: 3,
     elevation: 1,
+  },
+  typeSegmentButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent',
   },
   modeSegmentBadge: {
     fontSize: 12,
