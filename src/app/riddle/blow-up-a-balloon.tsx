@@ -3,6 +3,7 @@ import { SolveTimeBadge } from "@/components/SolveTimeBadge";
 import ThemedPressable from "@/components/themed-pressable";
 import { ThemedText } from "@/components/themed-text";
 import Balloon from "@/components/ui/Balloon";
+import { DIFFICULTY_META, resolveDifficultyParams } from "@/constants/difficulty";
 import { Spacing } from "@/constants/theme";
 import { useBlowDetector } from "@/hooks/use-blow-detector";
 import { useTheme } from '@/hooks/use-theme';
@@ -30,8 +31,6 @@ const stateToStatus: Record<STATES, string> = {
   'holding': ""
 };
 
-const PASS_LEVEL = 0.7;
-const COUNTDOWN_SECONDS = 5;
 const balloonOpt = { K_IN: 0.65, K_OUT: 0.10, C_MIN: 0.04 }
 
 
@@ -68,9 +67,19 @@ export default function BlowUpABalloonRiddleScreen() {
   const wakeWindow = useMorningStore((state) => state.wakeWindow);
   const lastSolvedDate = useMorningStore((state) => state.lastSolvedDate);
   const solveTimes = useMorningStore((state) => state.solveTimes);
+  const difficulty = useMorningStore((state) => state.difficulty);
+  const developerOverrides = useMorningStore((state) => state.developerOverrides);
+  const balloonConfig = useMemo(
+    () => resolveDifficultyParams(difficulty, developerOverrides).blowUpABalloon,
+    [difficulty, developerOverrides]
+  );
+  const difficultyMeta = DIFFICULTY_META[difficulty];
   const isLockedMode = shieldEnabled && isWithinWakeWindow(wakeWindow) && lastSolvedDate !== getLocalDateKey();
-  const { solveResult, completeSolve, resetTimer } = useSolveTimer('blow-up-a-balloon');
-  const solveStats = useMemo(() => getSolveTimeStats(solveTimes, 'blow-up-a-balloon'), [solveTimes]);
+  const { solveResult, completeSolve, resetTimer } = useSolveTimer('blow-up-a-balloon', difficulty);
+  const solveStats = useMemo(
+    () => getSolveTimeStats(solveTimes, 'blow-up-a-balloon', undefined, difficulty),
+    [solveTimes, difficulty]
+  );
 
   const { levelRef: micLevel, error, startListening, stopListening } = useBlowDetector();
 
@@ -146,7 +155,7 @@ export default function BlowUpABalloonRiddleScreen() {
   }, [gameFinished, micLevel, setBalloonStats]);
 
 
-  const aboveThreshold = volume >= PASS_LEVEL;
+  const aboveThreshold = volume >= balloonConfig.passLevel;
   const visibleState = state === 'holding' && !aboveThreshold && !gameFinished ? 'ready' : state;
 
   // For counting time updating status
@@ -155,7 +164,7 @@ export default function BlowUpABalloonRiddleScreen() {
       endTimeRef.current = null;
       return;
     }
-    const endTime = Date.now() + COUNTDOWN_SECONDS * 1000;
+    const endTime = Date.now() + balloonConfig.holdSeconds * 1000;
     endTimeRef.current = endTime;
 
     const tick = () => {
@@ -177,7 +186,7 @@ export default function BlowUpABalloonRiddleScreen() {
     tick();
     const intervalId = setInterval(tick, 100);
     return () => clearInterval(intervalId);
-  }, [aboveThreshold, gameFinished, finishGame, popped]);
+  }, [aboveThreshold, balloonConfig.holdSeconds, gameFinished, finishGame, popped]);
 
   useEffect(() => {
     if (!gameFinished || state !== 'success' || reducedMotion) return;
@@ -237,9 +246,15 @@ export default function BlowUpABalloonRiddleScreen() {
               elapsedMs={solveResult.elapsedMs}
               isNewBest={solveResult.isNewBest}
               stats={solveStats}
+              variantLabel={solveResult.variantLabel}
               darkSurface
             />
           }
+          {!solveResult && (
+            <ThemedText type="smallBold" style={{ textAlign: 'center', color: difficultyMeta.tint }}>
+              {`${difficultyMeta.label} · Hold ${balloonConfig.holdSeconds}s above ${Math.round(balloonConfig.passLevel * 100)}%`}
+            </ThemedText>
+          )}
         </View>
         <View style={{ position: "absolute", left: 8, zIndex: 2, display: "flex", gap: 16, alignItems: "center" }}>
           <View style={{ borderWidth: 2, borderColor: theme.textSecondary, width: 50, height: 300, justifyContent: "flex-end", borderRadius: 16, overflow: "hidden" }}>
@@ -258,7 +273,7 @@ export default function BlowUpABalloonRiddleScreen() {
             <View style={{ backgroundImage: 'linear-gradient(0deg, #00C853, #FFEB3B, #FF9800, #F44336)', width: "100%", height: "100%" }}>
               <View style={{ backgroundColor: theme.card, width: "100%", height: `${(1 - volume) * 100}%` }} />
             </View>
-            <View style={{ position: "absolute", backgroundColor: theme.primary + "40", width: "100%", height: `${(1 - PASS_LEVEL) * 100}%`, top: 0, borderBottomColor: theme.primary, borderBottomWidth: 2 }} />
+            <View style={{ position: "absolute", backgroundColor: theme.primary + "40", width: "100%", height: `${(1 - balloonConfig.passLevel) * 100}%`, top: 0, borderBottomColor: theme.primary, borderBottomWidth: 2 }} />
           </View>
           <SymbolView
             name={{ ios: "gauge.medium", android: "speed", web: "speed" }}

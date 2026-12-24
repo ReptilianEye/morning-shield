@@ -5,6 +5,10 @@ import { SymbolView } from 'expo-symbols';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import {
+  DIFFICULTY_META,
+  getDefaultSequenceTapScoreKeys,
+} from '@/constants/difficulty';
 import { CHALLENGE_CATALOG } from '@/constants/riddles';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -19,8 +23,16 @@ import {
 
 export default function LandingScreen() {
   const theme = useTheme();
-  const { shieldEnabled, wakeWindow, selectedRiddle, lastSolvedDate, solveTimes } =
-    useMorningStore();
+  const {
+    shieldEnabled,
+    wakeWindow,
+    selectedRiddle,
+    difficulty,
+    developerOverrides,
+    lastSolvedDate,
+    solveTimes,
+  } = useMorningStore();
+  const activeDifficultyMeta = DIFFICULTY_META[difficulty];
   const todayKey = getLocalDateKey();
   const solvedToday = lastSolvedDate === todayKey;
   const inWindow = isWithinWakeWindow(wakeWindow);
@@ -138,16 +150,23 @@ export default function LandingScreen() {
                   {statusLabel}
                 </ThemedText>
               </View>
-              <View style={[styles.windowPill, { backgroundColor: theme.backgroundSelected }]}>
-                <SymbolView
-                  name={{ ios: 'sun.max.fill' }}
-                  size={13}
-                  tintColor="#F59E0B"
-                  fallback={<ThemedText type="small">☀️</ThemedText>}
-                />
-                <ThemedText type="smallBold" themeColor="textSecondary">
-                  {formatWakeWindow(wakeWindow)}
-                </ThemedText>
+              <View style={styles.statusRightPills}>
+                <View style={[styles.windowPill, { backgroundColor: activeDifficultyMeta.badgeBg }]}>
+                  <ThemedText type="smallBold" style={{ color: activeDifficultyMeta.tint }}>
+                    {activeDifficultyMeta.shortLabel}
+                  </ThemedText>
+                </View>
+                <View style={[styles.windowPill, { backgroundColor: theme.backgroundSelected }]}>
+                  <SymbolView
+                    name={{ ios: 'sun.max.fill' }}
+                    size={13}
+                    tintColor="#F59E0B"
+                    fallback={<ThemedText type="small">☀️</ThemedText>}
+                  />
+                  <ThemedText type="smallBold" themeColor="textSecondary">
+                    {formatWakeWindow(wakeWindow)}
+                  </ThemedText>
+                </View>
               </View>
             </View>
 
@@ -187,7 +206,16 @@ export default function LandingScreen() {
 
           <View style={styles.challengeList}>
             {CHALLENGE_CATALOG.map((challenge) => {
-              const { bestMs } = getSolveTimeStats(solveTimes, challenge.id, todayKey);
+              const scoreKeyFilter =
+                challenge.id === 'sequence-tap'
+                  ? getDefaultSequenceTapScoreKeys(difficulty, developerOverrides)
+                  : difficulty;
+              const { bestMs } = getSolveTimeStats(
+                solveTimes,
+                challenge.id,
+                todayKey,
+                scoreKeyFilter
+              );
               return (
                 <Link key={challenge.href} href={challenge.href} asChild>
                   <Pressable
@@ -363,7 +391,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
     marginBottom: 2,
+  },
+  statusRightPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   statusPill: {
     flexDirection: 'row',

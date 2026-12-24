@@ -22,7 +22,7 @@ export const CHALLENGE_CATALOG: ChallengeMetadata[] = [
     title: 'Break the Ice Cat',
     shortTitle: 'Ice Cat',
     description:
-      'Crack the frozen barrier and warm up the cat by shaking your phone and tapping glowing weak spots.',
+      'Shake your phone to shatter the frozen barrier, then tap all attacking eagles to protect the cat.',
     tags: ['Shake & Tap', 'Quick'],
     symbol: 'snowflake',
     fallbackEmoji: '🧊',
@@ -61,7 +61,7 @@ export const CHALLENGE_CATALOG: ChallengeMetadata[] = [
     title: 'Sequence Tap',
     shortTitle: 'Sequence Tap',
     description:
-      'Clear the scattered number or letter tiles by tapping all 20 in order.',
+      'Clear the scattered number or letter tiles in order — pick your board size and sequence type.',
     tags: ['Focus & Tap', 'Quick'],
     symbol: 'number.square.fill',
     fallbackEmoji: '🔢',

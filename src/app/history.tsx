@@ -8,6 +8,17 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { SolveHistoryCalendar } from '@/components/SolveHistoryCalendar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import {
+  DIFFICULTY_LEVELS,
+  DIFFICULTY_META,
+  DifficultyLevel,
+  formatSequenceTapVariantLabel,
+  getSequenceTapScoreKey,
+  resolveDifficultyParams,
+  SEQUENCE_SIZE_OPTIONS,
+  SEQUENCE_VARIANT_OPTIONS,
+  SequenceVariant,
+} from '@/constants/difficulty';
 import { CHALLENGE_BY_ID, CHALLENGE_CATALOG } from '@/constants/riddles';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -15,7 +26,9 @@ import {
   formatDateKeyLabel,
   formatDurationMs,
   getLocalDateKey,
+  getRecordedDurationForKey,
   getRiddleHistorySummary,
+  hasAnyRecordedDuration,
   parseLocalDateKey,
   RiddleId,
   useMorningStore,
@@ -23,7 +36,8 @@ import {
 
 function resolveInitialRiddleId(
   paramRiddle: string | string[] | undefined,
-  solveTimes: ReturnType<typeof useMorningStore.getState>['solveTimes']
+  solveTimes: ReturnType<typeof useMorningStore.getState>['solveTimes'],
+  difficulty: DifficultyLevel
 ): RiddleId {
   const raw = Array.isArray(paramRiddle) ? paramRiddle[0] : paramRiddle;
   if (raw && raw in CHALLENGE_BY_ID) {
@@ -31,25 +45,51 @@ function resolveInitialRiddleId(
   }
 
   for (const item of CHALLENGE_CATALOG) {
-    if (getRiddleHistorySummary(solveTimes, item.id).totalDays > 0) {
+    if (item.id === 'sequence-tap') {
+      const hasAny = Object.values(solveTimes).some((dayMap) =>
+        hasAnyRecordedDuration(dayMap?.['sequence-tap'])
+      );
+      if (hasAny) return item.id;
+    } else if (getRiddleHistorySummary(solveTimes, item.id, difficulty).totalDays > 0) {
       return item.id;
     }
   }
   return 'ice-cat';
 }
 
+function parseCustomSequenceTileCount(scoreKey: string): number | null {
+  const match = /^custom-(\d+):/.exec(scoreKey);
+  if (!match) return null;
+  const count = Number(match[1]);
+  return Number.isFinite(count) && count > 0 ? count : null;
+}
+
 export default function SolveHistoryScreen() {
   const theme = useTheme();
   const params = useLocalSearchParams<{ riddle?: string | string[] }>();
   const solveTimes = useMorningStore((state) => state.solveTimes);
+  const activeDifficulty = useMorningStore((state) => state.difficulty);
+  const developerOverrides = useMorningStore((state) => state.developerOverrides);
+
+  const defaultSeqConfig = useMemo(
+    () => resolveDifficultyParams(activeDifficulty, developerOverrides).sequenceTap,
+    [activeDifficulty, developerOverrides]
+  );
 
   const now = new Date();
   const todayKey = getLocalDateKey(now);
   const currentYear = now.getFullYear();
   const currentMonthIndex = now.getMonth();
 
+  const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyLevel>(activeDifficulty);
+  const [selectedSeqTileCount, setSelectedSeqTileCount] = useState<number>(
+    defaultSeqConfig.tileCount
+  );
+  const [selectedSeqVariant, setSelectedSeqVariant] = useState<SequenceVariant>(
+    defaultSeqConfig.allowedVariants[0] ?? 'numbers-asc'
+  );
   const [selectedRiddleId, setSelectedRiddleId] = useState<RiddleId>(() =>
-    resolveInitialRiddleId(params.riddle, solveTimes)
+    resolveInitialRiddleId(params.riddle, solveTimes, activeDifficulty)
   );
   const [visibleMonth, setVisibleMonth] = useState(() => ({
     year: currentYear,
@@ -58,10 +98,27 @@ export default function SolveHistoryScreen() {
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
 
   const activeChallenge = CHALLENGE_BY_ID[selectedRiddleId];
+  const isSequenceTap = selectedRiddleId === 'sequence-tap';
+
+  const activeScoreKey = useMemo(
+    () =>
+      isSequenceTap
+        ? getSequenceTapScoreKey(selectedSeqTileCount, selectedSeqVariant)
+        : selectedDifficulty,
+    [isSequenceTap, selectedSeqTileCount, selectedSeqVariant, selectedDifficulty]
+  );
+
+  const activeFilterLabel = useMemo(
+    () =>
+      isSequenceTap
+        ? formatSequenceTapVariantLabel(selectedSeqTileCount, selectedSeqVariant)
+        : DIFFICULTY_META[selectedDifficulty].label,
+    [isSequenceTap, selectedSeqTileCount, selectedSeqVariant, selectedDifficulty]
+  );
 
   const summary = useMemo(
-    () => getRiddleHistorySummary(solveTimes, selectedRiddleId),
-    [solveTimes, selectedRiddleId]
+    () => getRiddleHistorySummary(solveTimes, selectedRiddleId, activeScoreKey),
+    [solveTimes, selectedRiddleId, activeScoreKey]
   );
 
   const dayCountsByRiddle = useMemo(() => {
@@ -74,33 +131,125 @@ export default function SolveHistoryScreen() {
     };
     for (const dayMap of Object.values(solveTimes)) {
       for (const item of CHALLENGE_CATALOG) {
-        const ms = dayMap?.[item.id];
-        if (typeof ms === 'number' && Number.isFinite(ms) && ms > 0) {
+        const hasEntry =
+          item.id === 'sequence-tap'
+            ? hasAnyRecordedDuration(dayMap?.['sequence-tap'])
+            : getRecordedDurationForKey(dayMap?.[item.id], selectedDifficulty) !== null;
+        if (hasEntry) {
           counts[item.id] += 1;
         }
       }
     }
     return counts;
-  }, [solveTimes]);
+  }, [solveTimes, selectedDifficulty]);
 
-  const selectedDayDuration = solveTimes[selectedDateKey]?.[selectedRiddleId];
-  const hasSelectedDayTime =
-    typeof selectedDayDuration === 'number' &&
-    Number.isFinite(selectedDayDuration) &&
-    selectedDayDuration > 0;
+  const dayCountsByDifficulty = useMemo(() => {
+    const counts: Record<DifficultyLevel, number> = {
+      easy: 0,
+      medium: 0,
+      hard: 0,
+    };
+    for (const dayMap of Object.values(solveTimes)) {
+      const record = dayMap?.[selectedRiddleId];
+      for (const level of DIFFICULTY_LEVELS) {
+        if (getRecordedDurationForKey(record, level) !== null) {
+          counts[level] += 1;
+        }
+      }
+    }
+    return counts;
+  }, [solveTimes, selectedRiddleId]);
+
+  const sequenceSizeOptions = useMemo(() => {
+    const map = new Map<number, { tileCount: number; label: string }>();
+    for (const option of SEQUENCE_SIZE_OPTIONS) {
+      map.set(option.tileCount, {
+        tileCount: option.tileCount,
+        label: `${option.label} ${option.tileCount}`,
+      });
+    }
+    if (!map.has(selectedSeqTileCount)) {
+      map.set(selectedSeqTileCount, {
+        tileCount: selectedSeqTileCount,
+        label: `${selectedSeqTileCount} tiles`,
+      });
+    }
+    for (const dayMap of Object.values(solveTimes)) {
+      const record = dayMap?.['sequence-tap'];
+      if (!record) continue;
+      for (const key of Object.keys(record)) {
+        const customCount = parseCustomSequenceTileCount(key);
+        if (customCount !== null && !map.has(customCount)) {
+          map.set(customCount, {
+            tileCount: customCount,
+            label: `${customCount} tiles`,
+          });
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.tileCount - b.tileCount);
+  }, [solveTimes, selectedSeqTileCount]);
+
+  const dayCountsBySeqSize = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const option of sequenceSizeOptions) {
+      const keys = SEQUENCE_VARIANT_OPTIONS.map((variant) =>
+        getSequenceTapScoreKey(option.tileCount, variant.id)
+      );
+      let total = 0;
+      for (const dayMap of Object.values(solveTimes)) {
+        if (getRecordedDurationForKey(dayMap?.['sequence-tap'], keys) !== null) {
+          total += 1;
+        }
+      }
+      counts[option.tileCount] = total;
+    }
+    return counts;
+  }, [solveTimes, sequenceSizeOptions]);
+
+  const dayCountsBySeqVariant = useMemo(() => {
+    const counts: Record<SequenceVariant, number> = {
+      'numbers-asc': 0,
+      'numbers-desc': 0,
+      'letters-asc': 0,
+      'letters-desc': 0,
+    };
+    for (const option of SEQUENCE_VARIANT_OPTIONS) {
+      const key = getSequenceTapScoreKey(selectedSeqTileCount, option.id);
+      let total = 0;
+      for (const dayMap of Object.values(solveTimes)) {
+        if (getRecordedDurationForKey(dayMap?.['sequence-tap'], key) !== null) {
+          total += 1;
+        }
+      }
+      counts[option.id] = total;
+    }
+    return counts;
+  }, [solveTimes, selectedSeqTileCount]);
+
+  const selectedDayDuration = getRecordedDurationForKey(
+    solveTimes[selectedDateKey]?.[selectedRiddleId],
+    activeScoreKey
+  );
+  const hasSelectedDayTime = selectedDayDuration !== null;
 
   const otherRiddlesOnSelectedDay = useMemo(() => {
     const dayMap = solveTimes[selectedDateKey];
     if (!dayMap) return [];
-    return CHALLENGE_CATALOG.filter((item) => {
-      if (item.id === selectedRiddleId) return false;
-      const ms = dayMap[item.id];
-      return typeof ms === 'number' && Number.isFinite(ms) && ms > 0;
-    }).map((item) => ({
-      challenge: item,
-      durationMs: dayMap[item.id] as number,
-    }));
-  }, [solveTimes, selectedDateKey, selectedRiddleId]);
+    const results: { challenge: (typeof CHALLENGE_CATALOG)[number]; durationMs: number }[] = [];
+    for (const item of CHALLENGE_CATALOG) {
+      if (item.id === selectedRiddleId) continue;
+      const record = dayMap[item.id];
+      const ms =
+        item.id === 'sequence-tap'
+          ? getRecordedDurationForKey(record, record ? Object.keys(record) : [])
+          : getRecordedDurationForKey(record, selectedDifficulty);
+      if (ms !== null) {
+        results.push({ challenge: item, durationMs: ms });
+      }
+    }
+    return results;
+  }, [solveTimes, selectedDateKey, selectedRiddleId, selectedDifficulty]);
 
   const canGoNextMonth =
     visibleMonth.year < currentYear ||
@@ -238,6 +387,228 @@ export default function SolveHistoryScreen() {
             })}
           </ScrollView>
 
+          {/* Per-Variant or Per-Difficulty Selector */}
+          {isSequenceTap ? (
+            <View style={styles.variantFilterGroup}>
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel="Filter Sequence Tap history by board size"
+                style={[
+                  styles.difficultyTabs,
+                  { backgroundColor: theme.backgroundSelected },
+                ]}>
+                {sequenceSizeOptions.length > 3 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.variantTabsScroll}>
+                    {sequenceSizeOptions.map((option) => {
+                      const selected = option.tileCount === selectedSeqTileCount;
+                      const count = dayCountsBySeqSize[option.tileCount] ?? 0;
+                      return (
+                        <Pressable
+                          key={option.tileCount}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: selected }}
+                          accessibilityLabel={`${option.label} size${count > 0 ? `, ${count} days recorded` : ''}`}
+                          onPress={() => {
+                            Haptics.selectionAsync().catch(() => {});
+                            setSelectedSeqTileCount(option.tileCount);
+                          }}
+                          style={({ pressed }) => [
+                            styles.difficultyTabBtn,
+                            styles.variantScrollBtn,
+                            selected && {
+                              backgroundColor: theme.card,
+                              borderColor: activeChallenge.tint,
+                            },
+                            pressed && styles.pressed,
+                          ]}>
+                          <ThemedText
+                            type="smallBold"
+                            style={{ color: selected ? activeChallenge.tint : theme.textSecondary }}>
+                            {option.label}
+                          </ThemedText>
+                          {count > 0 && (
+                            <View
+                              style={[
+                                styles.countBadge,
+                                { backgroundColor: selected ? activeChallenge.tint : theme.card },
+                              ]}>
+                              <ThemedText
+                                type="small"
+                                style={[
+                                  styles.countBadgeText,
+                                  { color: selected ? '#FFFFFF' : theme.textSecondary },
+                                ]}>
+                                {count}
+                              </ThemedText>
+                            </View>
+                          )}
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                ) : (
+                  sequenceSizeOptions.map((option) => {
+                    const selected = option.tileCount === selectedSeqTileCount;
+                    const count = dayCountsBySeqSize[option.tileCount] ?? 0;
+                    return (
+                      <Pressable
+                        key={option.tileCount}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: selected }}
+                        accessibilityLabel={`${option.label} size${count > 0 ? `, ${count} days recorded` : ''}`}
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setSelectedSeqTileCount(option.tileCount);
+                        }}
+                        style={({ pressed }) => [
+                          styles.difficultyTabBtn,
+                          selected && {
+                            backgroundColor: theme.card,
+                            borderColor: activeChallenge.tint,
+                          },
+                          pressed && styles.pressed,
+                        ]}>
+                        <ThemedText
+                          type="smallBold"
+                          style={{ color: selected ? activeChallenge.tint : theme.textSecondary }}>
+                          {option.label}
+                        </ThemedText>
+                        {count > 0 && (
+                          <View
+                            style={[
+                              styles.countBadge,
+                              { backgroundColor: selected ? activeChallenge.tint : theme.card },
+                            ]}>
+                            <ThemedText
+                              type="small"
+                              style={[
+                                styles.countBadgeText,
+                                { color: selected ? '#FFFFFF' : theme.textSecondary },
+                              ]}>
+                              {count}
+                            </ThemedText>
+                          </View>
+                        )}
+                      </Pressable>
+                    );
+                  })
+                )}
+              </View>
+
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel="Filter Sequence Tap history by sequence type"
+                style={[
+                  styles.difficultyTabs,
+                  { backgroundColor: theme.backgroundSelected },
+                ]}>
+                {SEQUENCE_VARIANT_OPTIONS.map((option) => {
+                  const selected = option.id === selectedSeqVariant;
+                  const count = dayCountsBySeqVariant[option.id];
+                  return (
+                    <Pressable
+                      key={option.id}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      accessibilityLabel={`Sequence type ${option.label}${count > 0 ? `, ${count} days recorded` : ''}`}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setSelectedSeqVariant(option.id);
+                      }}
+                      style={({ pressed }) => [
+                        styles.difficultyTabBtn,
+                        selected && {
+                          backgroundColor: theme.card,
+                          borderColor: activeChallenge.tint,
+                        },
+                        pressed && styles.pressed,
+                      ]}>
+                      <ThemedText
+                        type="smallBold"
+                        style={{ color: selected ? activeChallenge.tint : theme.textSecondary }}>
+                        {option.shortLabel}
+                      </ThemedText>
+                      {count > 0 && (
+                        <View
+                          style={[
+                            styles.countBadge,
+                            { backgroundColor: selected ? activeChallenge.tint : theme.card },
+                          ]}>
+                          <ThemedText
+                            type="small"
+                            style={[
+                              styles.countBadgeText,
+                              { color: selected ? '#FFFFFF' : theme.textSecondary },
+                            ]}>
+                            {count}
+                          </ThemedText>
+                        </View>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : (
+            <View
+              accessibilityRole="radiogroup"
+              accessibilityLabel="Filter history by difficulty"
+              style={[
+                styles.difficultyTabs,
+                { backgroundColor: theme.backgroundSelected },
+              ]}>
+              {DIFFICULTY_LEVELS.map((level) => {
+                const meta = DIFFICULTY_META[level];
+                const selected = level === selectedDifficulty;
+                const count = dayCountsByDifficulty[level];
+                return (
+                  <Pressable
+                    key={level}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: selected }}
+                    accessibilityLabel={`${meta.label} difficulty${count > 0 ? `, ${count} days recorded` : ''}`}
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      setSelectedDifficulty(level);
+                    }}
+                    style={({ pressed }) => [
+                      styles.difficultyTabBtn,
+                      selected && {
+                        backgroundColor: theme.card,
+                        borderColor: meta.tint,
+                      },
+                      pressed && styles.pressed,
+                    ]}>
+                    <ThemedText
+                      type="smallBold"
+                      style={{ color: selected ? meta.tint : theme.textSecondary }}>
+                      {meta.label}
+                    </ThemedText>
+                    {count > 0 && (
+                      <View
+                        style={[
+                          styles.countBadge,
+                          { backgroundColor: selected ? meta.tint : theme.card },
+                        ]}>
+                        <ThemedText
+                          type="small"
+                          style={[
+                            styles.countBadgeText,
+                            { color: selected ? '#FFFFFF' : theme.textSecondary },
+                          ]}>
+                          {count}
+                        </ThemedText>
+                      </View>
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+
           {/* KPI Summary Row */}
           <View style={styles.kpiRow}>
             <View
@@ -288,6 +659,7 @@ export default function SolveHistoryScreen() {
           {/* Interactive Monthly Calendar */}
           <SolveHistoryCalendar
             challenge={activeChallenge}
+            scoreKey={activeScoreKey}
             solveTimes={solveTimes}
             year={visibleMonth.year}
             monthIndex={visibleMonth.monthIndex}
@@ -317,7 +689,7 @@ export default function SolveHistoryScreen() {
                 <View style={styles.dayDetailTitleGroup}>
                   <ThemedText type="bigger">{formatDateKeyLabel(selectedDateKey)}</ThemedText>
                   <ThemedText type="small" themeColor="textSecondary">
-                    {activeChallenge.title}
+                    {activeChallenge.title} · {activeFilterLabel}
                   </ThemedText>
                 </View>
 
@@ -390,7 +762,7 @@ export default function SolveHistoryScreen() {
                     { backgroundColor: theme.backgroundSelected },
                   ]}>
                   <ThemedText type="small" themeColor="textSecondary">
-                    No {activeChallenge.title} run recorded on this date.
+                    No {activeChallenge.title} ({activeFilterLabel}) run recorded on this date.
                   </ThemedText>
                 </View>
               )}
@@ -510,7 +882,7 @@ export default function SolveHistoryScreen() {
                   fallback={<ThemedText style={styles.emptyEmoji}>{activeChallenge.fallbackEmoji}</ThemedText>}
                 />
                 <ThemedText type="bigger" style={styles.centerText}>
-                  No {activeChallenge.title} times yet
+                  No {activeChallenge.title} ({activeFilterLabel}) times yet
                 </ThemedText>
                 <ThemedText type="small" themeColor="textSecondary" style={styles.centerText}>
                   Complete this challenge once to start tracking your daily speed on the calendar.
@@ -597,6 +969,34 @@ const styles = StyleSheet.create({
   riddleStrip: {
     gap: 8,
     paddingVertical: 2,
+  },
+  difficultyTabs: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: 12,
+    gap: 4,
+  },
+  variantFilterGroup: {
+    gap: 8,
+  },
+  variantTabsScroll: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  variantScrollBtn: {
+    flex: 0,
+    paddingHorizontal: 12,
+  },
+  difficultyTabBtn: {
+    flex: 1,
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
   riddleChip: {
     flexDirection: 'row',

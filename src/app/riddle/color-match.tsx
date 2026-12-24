@@ -12,6 +12,7 @@ import { SolveTimeBadge } from '@/components/SolveTimeBadge';
 import ThemedPressable from '@/components/themed-pressable';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { DIFFICULTY_META, resolveDifficultyParams } from '@/constants/difficulty';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useColorCalculations } from '@/hooks/use-color-calculations';
 import { useSolveTimer } from '@/hooks/useSolveTimer';
@@ -23,7 +24,6 @@ import {
   useMorningStore,
 } from '@/store/useMorningStore';
 
-const COLOR_SIMILARITY_THRESHOLD = 80;
 const W_HUE = 0.6;
 const W_LIGHT = 0.25;
 const W_SAT = 0.15;
@@ -35,10 +35,20 @@ export default function ColorMatchRiddleScreen() {
   const wakeWindow = useMorningStore((state) => state.wakeWindow);
   const lastSolvedDate = useMorningStore((state) => state.lastSolvedDate);
   const solveTimes = useMorningStore((state) => state.solveTimes);
+  const difficulty = useMorningStore((state) => state.difficulty);
+  const developerOverrides = useMorningStore((state) => state.developerOverrides);
+  const similarityThreshold = useMemo(
+    () => resolveDifficultyParams(difficulty, developerOverrides).colorMatch.similarityThreshold,
+    [difficulty, developerOverrides]
+  );
+  const difficultyMeta = DIFFICULTY_META[difficulty];
   const isLockedMode =
     shieldEnabled && isWithinWakeWindow(wakeWindow) && lastSolvedDate !== getLocalDateKey();
-  const { solveResult, completeSolve, resetTimer } = useSolveTimer('color-match');
-  const solveStats = useMemo(() => getSolveTimeStats(solveTimes, 'color-match'), [solveTimes]);
+  const { solveResult, completeSolve, resetTimer } = useSolveTimer('color-match', difficulty);
+  const solveStats = useMemo(
+    () => getSolveTimeStats(solveTimes, 'color-match', undefined, difficulty),
+    [solveTimes, difficulty]
+  );
   const { getRandomColors, compareHexAndHsl } = useColorCalculations();
   const confettiRef = useRef<ConfettiMethods>(null);
 
@@ -82,7 +92,7 @@ export default function ColorMatchRiddleScreen() {
         (1 - compareHexAndHsl(value, pickedColorValue, W_HUE, W_LIGHT, W_SAT)) * 100;
       setFoundColor(value);
       setColorSimilarity(similarity);
-      if (similarity >= COLOR_SIMILARITY_THRESHOLD) {
+      if (similarity >= similarityThreshold) {
         setHuntOver(true);
         markRiddleSolved();
         completeSolve();
@@ -90,12 +100,19 @@ export default function ColorMatchRiddleScreen() {
         confettiRef.current?.restart();
       }
     },
-    [compareHexAndHsl, completeSolve, huntOver, markRiddleSolved, pickedColorValue]
+    [
+      compareHexAndHsl,
+      completeSolve,
+      huntOver,
+      markRiddleSolved,
+      pickedColorValue,
+      similarityThreshold,
+    ]
   );
 
   const roundedMatch = Math.max(0, Math.min(100, Math.round(colorSimilarity)));
   const matchColor =
-    roundedMatch >= COLOR_SIMILARITY_THRESHOLD
+    roundedMatch >= similarityThreshold
       ? theme.success
       : roundedMatch >= 55
         ? '#F59E0B'
@@ -104,7 +121,7 @@ export default function ColorMatchRiddleScreen() {
   const subtitleText = huntOver
     ? 'Color matched! Your morning shield is ready to unlock.'
     : huntStarted
-      ? `Aim the center reticle at an object matching your target (${COLOR_SIMILARITY_THRESHOLD}%+ to unlock).`
+      ? `Aim the center reticle at an object matching your target (${similarityThreshold}%+ to unlock).`
       : isRolled
         ? colorPicked === -1
           ? 'Tap one of the two shades below to pick your target color.'
@@ -211,7 +228,7 @@ export default function ColorMatchRiddleScreen() {
                   <View style={styles.swatchColumn}>
                     <View style={[styles.hudSwatch, { backgroundColor: pickedColorValue }]} />
                     <ThemedText type="eyebrow" themeColor="textSecondary" style={styles.hudLabel}>
-                      Target
+                      {`Target (${similarityThreshold}%+)`}
                     </ThemedText>
                   </View>
 
@@ -219,8 +236,8 @@ export default function ColorMatchRiddleScreen() {
                     <ThemedText type="subtitle" style={{ color: matchColor }}>
                       {roundedMatch}%
                     </ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {huntOver ? 'Matched!' : 'Match'}
+                    <ThemedText type="small" style={{ color: difficultyMeta.tint }}>
+                      {huntOver ? 'Matched!' : difficultyMeta.shortLabel}
                     </ThemedText>
                   </View>
 
@@ -265,6 +282,7 @@ export default function ColorMatchRiddleScreen() {
                         elapsedMs={solveResult.elapsedMs}
                         isNewBest={solveResult.isNewBest}
                         stats={solveStats}
+                        variantLabel={solveResult.variantLabel}
                       />
                     )}
                   </View>

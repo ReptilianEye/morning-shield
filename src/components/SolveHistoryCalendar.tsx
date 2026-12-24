@@ -14,12 +14,15 @@ import {
   formatDurationMs,
   getMonthCalendarDays,
   getMonthStatsForRiddle,
+  getRecordedDurationForKey,
+  ScoreKeyFilter,
 } from '@/store/useMorningStore';
 
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 interface SolveHistoryCalendarProps {
   challenge: ChallengeMetadata;
+  scoreKey: ScoreKeyFilter;
   solveTimes: DailySolveTimes;
   year: number;
   monthIndex: number;
@@ -38,6 +41,7 @@ interface SolveHistoryCalendarProps {
  */
 export function SolveHistoryCalendar({
   challenge,
+  scoreKey,
   solveTimes,
   year,
   monthIndex,
@@ -60,8 +64,8 @@ export function SolveHistoryCalendar({
   const calendarDays = useMemo(() => getMonthCalendarDays(year, monthIndex), [year, monthIndex]);
 
   const monthStats = useMemo(
-    () => getMonthStatsForRiddle(solveTimes, challenge.id, year, monthIndex),
-    [solveTimes, challenge.id, year, monthIndex]
+    () => getMonthStatsForRiddle(solveTimes, challenge.id, year, monthIndex, scoreKey),
+    [solveTimes, challenge.id, year, monthIndex, scoreKey]
   );
 
   const weeks = useMemo(() => {
@@ -194,12 +198,11 @@ export function SolveHistoryCalendar({
         {weeks.map((week) => (
           <View key={week[0].dateKey} style={styles.weekRow}>
             {week.map((cell) => {
-              const durationMs = solveTimes[cell.dateKey]?.[challenge.id];
-              const hasTime =
-                cell.inCurrentMonth &&
-                typeof durationMs === 'number' &&
-                Number.isFinite(durationMs) &&
-                durationMs > 0;
+              const durationMs = getRecordedDurationForKey(
+                solveTimes[cell.dateKey]?.[challenge.id],
+                scoreKey
+              );
+              const hasTime = cell.inCurrentMonth && durationMs !== null;
               const isBestDay =
                 hasTime && bestMs !== null && Math.round(durationMs) <= Math.round(bestMs);
               const isSelected = cell.inCurrentMonth && cell.dateKey === selectedDateKey;

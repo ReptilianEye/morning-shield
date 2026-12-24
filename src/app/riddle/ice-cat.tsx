@@ -2,6 +2,12 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import {
+  Canvas,
+  Circle,
+  Group,
+  Path,
+} from '@shopify/react-native-skia';
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -16,6 +22,7 @@ import { SymbolView } from 'expo-symbols';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { DIFFICULTY_META, resolveDifficultyParams } from '@/constants/difficulty';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useShakeDetector } from '@/hooks/useShakeDetector';
@@ -30,59 +37,190 @@ import {
   useMorningStore,
 } from '@/store/useMorningStore';
 
-interface WeakSpot {
+type IceCatPhase = 'ice' | 'eagles' | 'solved';
+
+interface EagleTarget {
   id: string;
   xPercent: number;
   yPercent: number;
+  facingRight: boolean;
+  delayMs: number;
 }
 
-const INITIAL_WEAK_SPOTS: WeakSpot[] = [
-  { id: 'ws-1', xPercent: 0.23, yPercent: 0.22 },
-  { id: 'ws-2', xPercent: 0.78, yPercent: 0.34 },
-  { id: 'ws-3', xPercent: 0.5, yPercent: 0.88 },
+const EAGLE_SIZE = 62;
+
+// Well-spaced perimeter slots around the cat so eagles never obscure the cat's face or overlap
+const EAGLE_SLOTS: { xPercent: number; yPercent: number; facingRight: boolean }[] = [
+  { xPercent: 0.19, yPercent: 0.17, facingRight: true },
+  { xPercent: 0.81, yPercent: 0.17, facingRight: false },
+  { xPercent: 0.16, yPercent: 0.49, facingRight: true },
+  { xPercent: 0.84, yPercent: 0.49, facingRight: false },
+  { xPercent: 0.21, yPercent: 0.81, facingRight: true },
+  { xPercent: 0.79, yPercent: 0.81, facingRight: false },
+  { xPercent: 0.5, yPercent: 0.12, facingRight: true },
+  { xPercent: 0.5, yPercent: 0.88, facingRight: false },
 ];
 
-const WEAK_SPOT_HIT_RADIUS = 42;
-const SHAKE_DAMAGE = 15;
-const WEAK_SPOT_DAMAGE = 25;
-const CHIP_DAMAGE = 5;
+function createEagles(count: number): EagleTarget[] {
+  const safeCount = Math.max(1, Math.min(EAGLE_SLOTS.length, count));
+  return EAGLE_SLOTS.slice(0, safeCount).map((slot, index) => ({
+    id: `eagle-${index}`,
+    xPercent: slot.xPercent + (Math.random() - 0.5) * 0.04,
+    yPercent: slot.yPercent + (Math.random() - 0.5) * 0.04,
+    facingRight: slot.facingRight,
+    delayMs: index * 140,
+  }));
+}
 
-function PulsingWeakSpot({ x, y }: { x: number; y: number }) {
+interface AttackingEagleProps {
+  eagle: EagleTarget;
+  x: number;
+  y: number;
+  onDefeat: (id: string, tapX: number, tapY: number) => void;
+}
+
+function AttackingEagle({ eagle, x, y, onDefeat }: AttackingEagleProps) {
+  const swoop = useSharedValue(0);
   const pulse = useSharedValue(1);
 
   useEffect(() => {
-    pulse.value = withRepeat(
-      withSequence(
-        withTiming(1.18, { duration: 750 }),
-        withTiming(0.95, { duration: 750 })
-      ),
-      -1,
-      true
+    swoop.set(
+      withRepeat(
+        withSequence(
+          withTiming(1, { duration: 680 }),
+          withTiming(0, { duration: 680 })
+        ),
+        -1,
+        true
+      )
     );
-  }, [pulse]);
+    pulse.set(
+      withRepeat(
+        withSequence(
+          withTiming(1.12, { duration: 540 }),
+          withTiming(0.94, { duration: 540 })
+        ),
+        -1,
+        true
+      )
+    );
+  }, [pulse, swoop]);
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pulse.value }],
-  }));
+  const animatedStyle = useAnimatedStyle(() => {
+    const dir = eagle.facingRight ? 1 : -1;
+    return {
+      transform: [
+        { translateX: swoop.value * 6 * dir },
+        { translateY: -swoop.value * 6 },
+        { scale: pulse.value },
+      ],
+    };
+  });
+
+  const flipTransform = eagle.facingRight
+    ? undefined
+    : [{ translateX: EAGLE_SIZE }, { scaleX: -1 }];
 
   return (
     <Animated.View
-      pointerEvents="none"
       style={[
-        styles.weakSpotMarker,
+        styles.eagleWrapper,
         animatedStyle,
         {
-          left: x - 22,
-          top: y - 22,
+          left: x - EAGLE_SIZE / 2,
+          top: y - EAGLE_SIZE / 2,
         },
       ]}>
-      <View style={styles.weakSpotOuterRing} />
-      <View style={styles.weakSpotInnerCore} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Tap attacking eagle"
+        onPress={() => onDefeat(eagle.id, x, y)}
+        style={({ pressed }) => [styles.eaglePressable, pressed && styles.pressed]}>
+        <View style={styles.eagleDangerRing} />
+        <Canvas style={{ width: EAGLE_SIZE, height: EAGLE_SIZE }}>
+          <Group transform={flipTransform}>
+            {/* Swept dark-brown wings */}
+            <Path
+              path="M 8 18 Q 20 12 31 28 Q 22 33 10 29 Z"
+              color="#5C3A21"
+            />
+            <Path
+              path="M 12 28 Q 22 24 34 32 Q 24 41 11 39 Z"
+              color="#432818"
+            />
+            {/* Tail feathers */}
+            <Path
+              path="M 8 36 L 17 34 L 18 42 L 6 44 Z"
+              color="#3A2213"
+            />
+            {/* Body */}
+            <Path
+              path="M 16 32 Q 28 24 41 29 Q 42 40 28 43 Q 17 42 16 32 Z"
+              color="#6F4526"
+            />
+            {/* White head */}
+            <Circle cx={40} cy={24} r={9.5} color="#F8FAFC" />
+            {/* Fierce dark eye */}
+            <Circle cx={42.5} cy={22.5} r={2.2} color="#0F172A" />
+            <Path
+              path="M 38 19.5 L 45.5 21"
+              style="stroke"
+              strokeWidth={2}
+              strokeCap="round"
+              color="#0F172A"
+            />
+            {/* Curved golden beak */}
+            <Path
+              path="M 48 22 L 57 25 L 51 29.5 L 47.5 26.5 Z"
+              color="#F59E0B"
+            />
+            {/* Golden talons aimed toward the cat */}
+            <Path
+              path="M 30 42 L 34 50 L 39 48 M 34 50 L 33 54"
+              style="stroke"
+              strokeWidth={2.6}
+              strokeCap="round"
+              strokeJoin="round"
+              color="#F59E0B"
+            />
+            {/* Crisp wing outline */}
+            <Path
+              path="M 8 18 Q 20 12 31 28"
+              style="stroke"
+              strokeWidth={2}
+              strokeCap="round"
+              color="#2A180D"
+            />
+          </Group>
+        </Canvas>
+      </Pressable>
     </Animated.View>
   );
 }
 
 export default function IceCatRiddleScreen() {
+  const difficulty = useMorningStore((state) => state.difficulty);
+  const developerOverrides = useMorningStore((state) => state.developerOverrides);
+  const iceConfig = useMemo(
+    () => resolveDifficultyParams(difficulty, developerOverrides).iceCat,
+    [difficulty, developerOverrides]
+  );
+
+  return (
+    <IceCatRiddleInner
+      key={`${difficulty}-${iceConfig.shakesRequired}-${iceConfig.eagleCount}`}
+      difficulty={difficulty}
+      iceConfig={iceConfig}
+    />
+  );
+}
+
+interface IceCatRiddleInnerProps {
+  difficulty: ReturnType<typeof useMorningStore.getState>['difficulty'];
+  iceConfig: ReturnType<typeof resolveDifficultyParams>['iceCat'];
+}
+
+function IceCatRiddleInner({ difficulty, iceConfig }: IceCatRiddleInnerProps) {
   const theme = useTheme();
   const markRiddleSolved = useMorningStore((state) => state.markRiddleSolved);
   const shieldEnabled = useMorningStore((state) => state.shieldEnabled);
@@ -91,27 +229,48 @@ export default function IceCatRiddleScreen() {
   const solveTimes = useMorningStore((state) => state.solveTimes);
   const isLockedMode =
     shieldEnabled && isWithinWakeWindow(wakeWindow) && lastSolvedDate !== getLocalDateKey();
-  const { solveResult, completeSolve, resetTimer } = useSolveTimer('ice-cat');
-  const solveStats = useMemo(() => getSolveTimeStats(solveTimes, 'ice-cat'), [solveTimes]);
+  const { solveResult, completeSolve, resetTimer } = useSolveTimer('ice-cat', difficulty);
+  const solveStats = useMemo(
+    () => getSolveTimeStats(solveTimes, 'ice-cat', undefined, difficulty),
+    [solveTimes, difficulty]
+  );
+  const difficultyMeta = DIFFICULTY_META[difficulty];
 
-  const [iceHealth, setIceHealth] = useState(100);
+  const [shakesCompleted, setShakesCompleted] = useState(0);
   const [impactPoints, setImpactPoints] = useState<ImpactPoint[]>([]);
-  const [weakSpots, setWeakSpots] = useState<WeakSpot[]>(INITIAL_WEAK_SPOTS);
+  const [eagles, setEagles] = useState<EagleTarget[]>(() => createEagles(iceConfig.eagleCount));
   const [canvasDimensions, setCanvasDimensions] = useState({ width: 0, height: 0 });
   const [statusMessage, setStatusMessage] = useState(
-    'Shake your phone or tap the glowing weak spots to crack the ice.'
+    `Shake your phone ${iceConfig.shakesRequired} times to shatter the ice.`
   );
 
   const joltX = useSharedValue(0);
-  const isBroken = iceHealth <= 0;
+
+  const iceBroken = shakesCompleted >= iceConfig.shakesRequired;
+  const phase: IceCatPhase = !iceBroken ? 'ice' : eagles.length > 0 ? 'eagles' : 'solved';
+  const isSolved = phase === 'solved';
+
+  const iceHealthPercent = iceBroken
+    ? 0
+    : Math.max(
+        0,
+        Math.min(
+          100,
+          Math.round(
+            ((iceConfig.shakesRequired - shakesCompleted) / iceConfig.shakesRequired) * 100
+          )
+        )
+      );
+
+  const eaglesDefeated = iceConfig.eagleCount - eagles.length;
 
   useEffect(() => {
-    if (!isBroken) return;
+    if (!isSolved) return;
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     markRiddleSolved();
     completeSolve();
-  }, [completeSolve, isBroken, markRiddleSolved]);
+  }, [completeSolve, isSolved, markRiddleSolved]);
 
   const triggerJolt = useCallback(
     (intensity: number) => {
@@ -136,19 +295,11 @@ export default function IceCatRiddleScreen() {
     setCanvasDimensions({ width, height });
   }, []);
 
-  const applyDamage = useCallback((amount: number, reason: string) => {
-    setIceHealth((prevHealth) => {
-      if (prevHealth <= 0) return prevHealth;
-      return Math.max(0, prevHealth - amount);
-    });
-    setStatusMessage(reason);
-  }, []);
-
   const handleShake = useCallback(() => {
-    if (iceHealth <= 0) return;
+    if (phase !== 'ice') return;
 
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
-    triggerJolt(7);
+    const nextShakes = Math.min(iceConfig.shakesRequired, shakesCompleted + 1);
+    setShakesCompleted(nextShakes);
 
     const { width, height } = canvasDimensions;
     if (width > 0 && height > 0) {
@@ -167,113 +318,106 @@ export default function IceCatRiddleScreen() {
       ]);
     }
 
-    applyDamage(SHAKE_DAMAGE, 'Big crack from shaking! Keep going.');
-  }, [iceHealth, canvasDimensions, applyDamage, triggerJolt]);
+    if (nextShakes >= iceConfig.shakesRequired) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+      triggerJolt(10);
+      setStatusMessage(
+        `The ice shattered — eagles are attacking! Tap all ${iceConfig.eagleCount} eagles to protect the cat.`
+      );
+    } else {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
+      triggerJolt(7);
+      const remaining = iceConfig.shakesRequired - nextShakes;
+      setStatusMessage(
+        `Nice crack! Shake ${remaining} more ${remaining === 1 ? 'time' : 'times'} to break free.`
+      );
+    }
+  }, [phase, iceConfig.shakesRequired, iceConfig.eagleCount, shakesCompleted, canvasDimensions, triggerJolt]);
 
   useShakeDetector({
     onShake: handleShake,
     threshold: 2.2,
     interval: 80,
     cooldownMs: 380,
-    enabled: !isBroken,
+    enabled: phase === 'ice',
   });
 
-  const handleTap = useCallback(
-    (tapX: number, tapY: number) => {
-      if (iceHealth <= 0) return;
+  const handleIceTapNudge = useCallback(() => {
+    if (phase !== 'ice') return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    triggerJolt(2.5);
+    setStatusMessage('Shake your phone first to shatter the ice!');
+  }, [phase, triggerJolt]);
 
-      const { width, height } = canvasDimensions;
-      if (width <= 0 || height <= 0) return;
+  const iceTapGesture = useMemo(() => {
+    return Gesture.Tap()
+      .enabled(phase === 'ice')
+      .onEnd(() => {
+        runOnJS(handleIceTapNudge)();
+      });
+  }, [phase, handleIceTapNudge]);
 
-      let hitWeakSpotIndex = -1;
-      for (let i = 0; i < weakSpots.length; i++) {
-        const spotX = weakSpots[i].xPercent * width;
-        const spotY = weakSpots[i].yPercent * height;
-        if (Math.hypot(tapX - spotX, tapY - spotY) <= WEAK_SPOT_HIT_RADIUS) {
-          hitWeakSpotIndex = i;
-          break;
+  const handleDefeatEagle = useCallback(
+    (eagleId: string) => {
+      if (phase !== 'eagles') return;
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
+      triggerJolt(5);
+
+      setEagles((prev) => {
+        const next = prev.filter((e) => e.id !== eagleId);
+        if (next.length > 0) {
+          setStatusMessage(
+            `${next.length} ${next.length === 1 ? 'eagle' : 'eagles'} left — keep tapping!`
+          );
+        } else {
+          setStatusMessage('All eagles chased away! The cat is warm and safe.');
         }
-      }
-
-      if (hitWeakSpotIndex !== -1) {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
-        triggerJolt(6);
-
-        setWeakSpots((prev) =>
-          prev.map((spot, index) =>
-            index === hitWeakSpotIndex
-              ? {
-                  ...spot,
-                  xPercent: 0.16 + Math.random() * 0.68,
-                  yPercent: 0.18 + Math.random() * 0.64,
-                }
-              : spot
-          )
-        );
-
-        setImpactPoints((prev) => [
-          ...prev,
-          {
-            id: `weakspot-${Date.now()}-${prev.length}`,
-            x: tapX,
-            y: tapY,
-            radius: 115,
-            branches: 6,
-          },
-        ]);
-
-        applyDamage(WEAK_SPOT_DAMAGE, 'Direct hit on a weak spot!');
-      } else {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-        triggerJolt(2.5);
-
-        setImpactPoints((prev) => [
-          ...prev,
-          {
-            id: `tap-${Date.now()}-${prev.length}`,
-            x: tapX,
-            y: tapY,
-            radius: 52,
-            branches: 4,
-          },
-        ]);
-
-        applyDamage(CHIP_DAMAGE, 'Aim for the glowing rings for bigger cracks.');
-      }
+        return next;
+      });
     },
-    [iceHealth, canvasDimensions, weakSpots, applyDamage, triggerJolt]
+    [phase, triggerJolt]
   );
 
-  const tapGesture = useMemo(() => {
-    return Gesture.Tap()
-      .enabled(!isBroken)
-      .onEnd((event) => {
-        runOnJS(handleTap)(event.x, event.y);
-      });
-  }, [isBroken, handleTap]);
-
   const handleReset = useCallback(() => {
-    setIceHealth(100);
+    setShakesCompleted(0);
     setImpactPoints([]);
-    setWeakSpots(INITIAL_WEAK_SPOTS);
-    setStatusMessage('Shake your phone or tap the glowing weak spots to crack the ice.');
+    setEagles(createEagles(iceConfig.eagleCount));
+    setStatusMessage(`Shake your phone ${iceConfig.shakesRequired} times to shatter the ice.`);
     resetTimer();
-  }, [resetTimer]);
+  }, [iceConfig.eagleCount, iceConfig.shakesRequired, resetTimer]);
 
-  const progressColor = isBroken
+  const progressColor = isSolved
     ? theme.success
-    : iceHealth > 50
-      ? '#0EA5E9'
-      : iceHealth > 25
-        ? '#F59E0B'
-        : '#EF4444';
+    : phase === 'eagles'
+      ? '#EF4444'
+      : iceHealthPercent > 50
+        ? '#0EA5E9'
+        : '#F59E0B';
+
+  const progressPercent = isSolved
+    ? 100
+    : phase === 'ice'
+      ? Math.round((shakesCompleted / iceConfig.shakesRequired) * 100)
+      : Math.round((eaglesDefeated / iceConfig.eagleCount) * 100);
+
+  const progressLabel = isSolved
+    ? 'Cat Protected!'
+    : phase === 'ice'
+      ? 'Step 1/2 · Break the Ice'
+      : 'Step 2/2 · Defeat Eagles';
+
+  const progressCounter = isSolved
+    ? 'Safe!'
+    : phase === 'ice'
+      ? `${shakesCompleted} / ${iceConfig.shakesRequired} shakes`
+      : `${eaglesDefeated} / ${iceConfig.eagleCount} cleared`;
 
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
         {/* Top Bar */}
         <View style={styles.topBar}>
-          {isLockedMode && !isBroken ? (
+          {isLockedMode && !isSolved ? (
             <View
               style={[
                 styles.navPill,
@@ -315,7 +459,7 @@ export default function IceCatRiddleScreen() {
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Reset ice block"
+            accessibilityLabel="Reset ice cat challenge"
             onPress={handleReset}
             style={({ pressed }) => [
               styles.navPill,
@@ -336,22 +480,29 @@ export default function IceCatRiddleScreen() {
         <View style={styles.header}>
           <ThemedText type="title">Break the Ice Cat</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
-            {isBroken ? 'You freed the cat! Morning shield is ready to unlock.' : statusMessage}
+            {isSolved ? 'You freed and protected the cat! Morning shield is ready.' : statusMessage}
           </ThemedText>
         </View>
 
-        {/* Ice Progress Card */}
+        {/* Progress Card */}
         <View
           style={[
             styles.progressCard,
             { backgroundColor: theme.card, borderColor: theme.border },
           ]}>
           <View style={styles.progressLabelRow}>
-            <ThemedText type="smallBold">
-              {isBroken ? 'Ice Shattered' : 'Ice Remaining'}
-            </ThemedText>
+            <View style={styles.progressTitleGroup}>
+              <ThemedText type="smallBold">{progressLabel}</ThemedText>
+              <View style={[styles.difficultyPill, { backgroundColor: difficultyMeta.badgeBg }]}>
+                <ThemedText
+                  type="small"
+                  style={[styles.difficultyPillText, { color: difficultyMeta.tint }]}>
+                  {difficultyMeta.shortLabel}
+                </ThemedText>
+              </View>
+            </View>
             <ThemedText type="smallBold" style={{ color: progressColor }}>
-              {isBroken ? 'Free!' : `${iceHealth}%`}
+              {progressCounter}
             </ThemedText>
           </View>
           <View style={[styles.progressTrack, { backgroundColor: theme.backgroundSelected }]}>
@@ -359,7 +510,7 @@ export default function IceCatRiddleScreen() {
               style={[
                 styles.progressFill,
                 {
-                  width: `${isBroken ? 100 : iceHealth}%`,
+                  width: `${progressPercent}%`,
                   backgroundColor: progressColor,
                 },
               ]}
@@ -367,68 +518,77 @@ export default function IceCatRiddleScreen() {
           </View>
         </View>
 
-        {/* Interactive Ice Block Arena */}
+        {/* Interactive Arena */}
         <Animated.View
           style={[
             styles.canvasContainer,
             arenaAnimatedStyle,
-            isBroken ? styles.canvasFreed : styles.canvasFrozen,
+            isSolved
+              ? styles.canvasFreed
+              : phase === 'eagles'
+                ? styles.canvasEagles
+                : styles.canvasFrozen,
           ]}
           onLayout={handleCanvasLayout}>
-          <GestureDetector gesture={tapGesture}>
+          <GestureDetector gesture={iceTapGesture}>
             <View style={styles.canvasInteractiveArea}>
               <View style={styles.catStage}>
-                <IceCatIllustration iceHealth={iceHealth} size={210} />
+                <IceCatIllustration iceHealth={iceHealthPercent} size={200} />
                 <ThemedText type="subtitle" style={styles.catTitle}>
-                  {isBroken
-                    ? 'Warm & Awake!'
-                    : iceHealth <= 50
-                      ? 'Almost Free!'
+                  {isSolved
+                    ? 'Warm & Safe!'
+                    : phase === 'eagles'
+                      ? 'Eagles Attacking!'
                       : 'Chilly Cat Inside'}
                 </ThemedText>
                 <ThemedText type="small" style={styles.catSubtext}>
-                  {isBroken
-                    ? 'Great job breaking the morning chill.'
-                    : 'Keep cracking the frost to warm them up.'}
+                  {isSolved
+                    ? 'Great job shattering the ice and protecting the cat.'
+                    : phase === 'eagles'
+                      ? 'Tap every eagle before it reaches the cat!'
+                      : 'Shake your phone to break open the ice.'}
                 </ThemedText>
-                {isBroken && solveResult && (
+                {isSolved && solveResult && (
                   <SolveTimeBadge
                     elapsedMs={solveResult.elapsedMs}
                     isNewBest={solveResult.isNewBest}
                     stats={solveStats}
+                    variantLabel={solveResult.variantLabel}
                     darkSurface
                   />
                 )}
               </View>
 
-              {/* Pulsing Weak-Spot Targets */}
-              {!isBroken &&
-                canvasDimensions.width > 0 &&
-                canvasDimensions.height > 0 &&
-                weakSpots.map((spot) => (
-                  <PulsingWeakSpot
-                    key={spot.id}
-                    x={spot.xPercent * canvasDimensions.width}
-                    y={spot.yPercent * canvasDimensions.height}
-                  />
-                ))}
-
-              {/* Frost & Procedural Crack Layer */}
-              {canvasDimensions.width > 0 && canvasDimensions.height > 0 && (
+              {/* Frost & Procedural Crack Layer (Phase 1 only) */}
+              {phase === 'ice' && canvasDimensions.width > 0 && canvasDimensions.height > 0 && (
                 <IceOverlayCanvas
                   width={canvasDimensions.width}
                   height={canvasDimensions.height}
-                  iceHealth={iceHealth}
+                  iceHealth={iceHealthPercent}
                   impactPoints={impactPoints}
                 />
               )}
+
+              {/* Attacking Eagles (Phase 2 only) */}
+              {phase === 'eagles' &&
+                canvasDimensions.width > 0 &&
+                canvasDimensions.height > 0 &&
+                eagles.map((eagle) => (
+                  <AttackingEagle
+                    key={eagle.id}
+                    eagle={eagle}
+                    x={eagle.xPercent * canvasDimensions.width}
+                    y={eagle.yPercent * canvasDimensions.height}
+                    onDefeat={handleDefeatEagle}
+                  />
+                ))}
             </View>
           </GestureDetector>
         </Animated.View>
 
-        {/* Clean Footer */}
+        {/* Footer */}
         <View style={styles.footer}>
-          {isBroken ? (
+          {isSolved ? (
             <Pressable
               accessibilityRole="button"
               onPress={() => router.back()}
@@ -453,25 +613,27 @@ export default function IceCatRiddleScreen() {
                 styles.hintBar,
                 { backgroundColor: theme.card, borderColor: theme.border },
               ]}>
-              <View style={styles.hintItem}>
-                <SymbolView
-                  name={{ ios: 'iphone.radiowaves.left.and.right' }}
-                  size={16}
-                  tintColor={theme.accent}
-                  fallback={<ThemedText>📱</ThemedText>}
-                />
-                <ThemedText type="smallBold">Shake phone</ThemedText>
-              </View>
-              <View style={[styles.hintDivider, { backgroundColor: theme.border }]} />
-              <View style={styles.hintItem}>
-                <SymbolView
-                  name={{ ios: 'hand.tap.fill' }}
-                  size={16}
-                  tintColor="#F59E0B"
-                  fallback={<ThemedText>🎯</ThemedText>}
-                />
-                <ThemedText type="smallBold">Tap glowing spots</ThemedText>
-              </View>
+              {phase === 'ice' ? (
+                <View style={styles.hintItem}>
+                  <SymbolView
+                    name={{ ios: 'iphone.radiowaves.left.and.right' }}
+                    size={16}
+                    tintColor={theme.accent}
+                    fallback={<ThemedText>📱</ThemedText>}
+                  />
+                  <ThemedText type="smallBold">Shake phone to shatter ice</ThemedText>
+                </View>
+              ) : (
+                <View style={styles.hintItem}>
+                  <SymbolView
+                    name={{ ios: 'hand.tap.fill' }}
+                    size={16}
+                    tintColor="#EF4444"
+                    fallback={<ThemedText>🦅</ThemedText>}
+                  />
+                  <ThemedText type="smallBold">Tap all attacking eagles</ThemedText>
+                </View>
+              )}
             </View>
           )}
         </View>
@@ -522,6 +684,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
+  },
+  progressTitleGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  difficultyPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  difficultyPillText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
   },
   progressTrack: {
     height: 8,
@@ -541,6 +719,10 @@ const styles = StyleSheet.create({
   canvasFrozen: {
     backgroundColor: '#0F1E33',
     borderColor: 'rgba(125, 211, 252, 0.45)',
+  },
+  canvasEagles: {
+    backgroundColor: '#27191B',
+    borderColor: 'rgba(239, 68, 68, 0.55)',
   },
   canvasFreed: {
     backgroundColor: '#1E1B2E',
@@ -567,28 +749,26 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     maxWidth: 250,
   },
-  weakSpotMarker: {
+  eagleWrapper: {
     position: 'absolute',
-    width: 44,
-    height: 44,
+    width: EAGLE_SIZE,
+    height: EAGLE_SIZE,
+    zIndex: 20,
+  },
+  eaglePressable: {
+    width: EAGLE_SIZE,
+    height: EAGLE_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 15,
   },
-  weakSpotOuterRing: {
+  eagleDangerRing: {
     position: 'absolute',
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 2.5,
-    borderColor: '#FDE047',
-    backgroundColor: 'rgba(253, 224, 71, 0.22)',
-  },
-  weakSpotInnerCore: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#FEF9C3',
+    width: EAGLE_SIZE - 4,
+    height: EAGLE_SIZE - 4,
+    borderRadius: (EAGLE_SIZE - 4) / 2,
+    borderWidth: 2,
+    borderColor: 'rgba(248, 113, 113, 0.82)',
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
   },
   footer: {
     paddingTop: 2,
@@ -596,7 +776,7 @@ const styles = StyleSheet.create({
   hintBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-evenly',
+    justifyContent: 'center',
     paddingVertical: 12,
     paddingHorizontal: Spacing.three,
     borderRadius: 16,
@@ -606,10 +786,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-  },
-  hintDivider: {
-    width: StyleSheet.hairlineWidth,
-    height: 18,
   },
   finishButton: {
     flexDirection: 'row',
