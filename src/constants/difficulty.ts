@@ -257,3 +257,32 @@ export function hasDeveloperOverrides(overrides?: DeveloperDifficultyOverrides):
     typeof overrides.balloonHoldSeconds === 'number'
   );
 }
+
+export function getSequenceSizeForTileCount(tileCount: number): SequenceSize | null {
+  const match = SEQUENCE_SIZE_OPTIONS.find((option) => option.tileCount === tileCount);
+  return match ? match.id : null;
+}
+
+export function getSequenceTapScoreKey(tileCount: number, variant: SequenceVariant): string {
+  const size = getSequenceSizeForTileCount(tileCount);
+  return `${size ?? `custom-${tileCount}`}:${variant}`;
+}
+
+export function formatSequenceTapVariantLabel(
+  tileCount: number,
+  variant: SequenceVariant
+): string {
+  const sizeOption = SEQUENCE_SIZE_OPTIONS.find((option) => option.tileCount === tileCount);
+  const sizeLabel = sizeOption ? `${sizeOption.label} ${tileCount}` : `${tileCount} tiles`;
+  const variantOption = SEQUENCE_VARIANT_OPTIONS.find((option) => option.id === variant);
+  const variantLabel = variantOption ? variantOption.shortLabel : variant;
+  return `${sizeLabel} · ${variantLabel}`;
+}
+
+export function getDefaultSequenceTapScoreKeys(
+  difficulty: DifficultyLevel,
+  overrides: DeveloperDifficultyOverrides = {}
+): string[] {
+  const { tileCount, allowedVariants } = resolveDifficultyParams(difficulty, overrides).sequenceTap;
+  return allowedVariants.map((variant) => getSequenceTapScoreKey(tileCount, variant));
+}

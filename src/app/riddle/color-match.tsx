@@ -282,7 +282,7 @@ export default function ColorMatchRiddleScreen() {
                         elapsedMs={solveResult.elapsedMs}
                         isNewBest={solveResult.isNewBest}
                         stats={solveStats}
-                        difficulty={solveResult.difficulty}
+                        variantLabel={solveResult.variantLabel}
                       />
                     )}
                   </View>

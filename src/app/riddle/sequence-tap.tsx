@@ -16,6 +16,8 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import {
   DIFFICULTY_META,
+  formatSequenceTapVariantLabel,
+  getSequenceTapScoreKey,
   resolveDifficultyParams,
   SEQUENCE_SIZE_OPTIONS,
   SEQUENCE_VARIANT_OPTIONS,
@@ -272,16 +274,28 @@ function SequenceTapRiddleInner({
 
   const isLockedMode =
     shieldEnabled && isWithinWakeWindow(wakeWindow) && lastSolvedDate !== getLocalDateKey();
-  const { solveResult, completeSolve, resetTimer } = useSolveTimer('sequence-tap', difficulty);
-  const solveStats = useMemo(
-    () => getSolveTimeStats(solveTimes, 'sequence-tap', undefined, difficulty),
-    [solveTimes, difficulty]
-  );
   const difficultyMeta = DIFFICULTY_META[difficulty];
 
   const [tileCount, setTileCount] = useState(initialTileCount);
   const [variant, setVariant] = useState<SequenceVariant>(() =>
     pickRandomVariant(allowedVariants)
+  );
+  const scoreKey = useMemo(
+    () => getSequenceTapScoreKey(tileCount, variant),
+    [tileCount, variant]
+  );
+  const variantLabel = useMemo(
+    () => formatSequenceTapVariantLabel(tileCount, variant),
+    [tileCount, variant]
+  );
+  const { solveResult, completeSolve, resetTimer } = useSolveTimer(
+    'sequence-tap',
+    scoreKey,
+    variantLabel
+  );
+  const solveStats = useMemo(
+    () => getSolveTimeStats(solveTimes, 'sequence-tap', undefined, scoreKey),
+    [solveTimes, scoreKey]
   );
   const { mode: contentMode, direction } = variantToParts(variant);
   const gridLayout = useMemo(() => getSequenceGridLayout(tileCount), [tileCount]);
@@ -771,7 +785,7 @@ function SequenceTapRiddleInner({
                   elapsedMs={solveResult.elapsedMs}
                   isNewBest={solveResult.isNewBest}
                   stats={solveStats}
-                  difficulty={solveResult.difficulty}
+                  variantLabel={solveResult.variantLabel}
                 />
               )}
             </View>

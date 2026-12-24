@@ -11,6 +11,7 @@ interface SolveTimeBadgeProps {
   isNewBest: boolean;
   stats: SolveTimeStats;
   difficulty?: DifficultyLevel;
+  variantLabel?: string;
   darkSurface?: boolean;
 }
 
@@ -22,13 +23,13 @@ export function SolveTimeBadge({
   isNewBest,
   stats,
   difficulty,
+  variantLabel,
   darkSurface = false,
 }: SolveTimeBadgeProps) {
   const theme = useTheme();
   const rawSummary = formatSolveSummary(elapsedMs, stats, isNewBest);
-  const summary = difficulty
-    ? `${DIFFICULTY_META[difficulty].shortLabel} · ${rawSummary}`
-    : rawSummary;
+  const prefix = variantLabel ?? (difficulty ? DIFFICULTY_META[difficulty].shortLabel : undefined);
+  const summary = prefix ? `${prefix} · ${rawSummary}` : rawSummary;
   const tintColor = darkSurface ? '#4ADE80' : theme.success;
   const backgroundColor = darkSurface ? 'rgba(34, 197, 94, 0.18)' : theme.successSoft;
   const borderColor = darkSurface ? 'rgba(74, 222, 128, 0.35)' : 'transparent';

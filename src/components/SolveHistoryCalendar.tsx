@@ -4,7 +4,6 @@ import { SymbolView } from 'expo-symbols';
 import * as Haptics from 'expo-haptics';
 
 import { ThemedText } from '@/components/themed-text';
-import { DifficultyLevel } from '@/constants/difficulty';
 import { ChallengeMetadata } from '@/constants/riddles';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -15,14 +14,15 @@ import {
   formatDurationMs,
   getMonthCalendarDays,
   getMonthStatsForRiddle,
-  getRecordedDurationForDifficulty,
+  getRecordedDurationForKey,
+  ScoreKeyFilter,
 } from '@/store/useMorningStore';
 
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 interface SolveHistoryCalendarProps {
   challenge: ChallengeMetadata;
-  difficulty: DifficultyLevel;
+  scoreKey: ScoreKeyFilter;
   solveTimes: DailySolveTimes;
   year: number;
   monthIndex: number;
@@ -41,7 +41,7 @@ interface SolveHistoryCalendarProps {
  */
 export function SolveHistoryCalendar({
   challenge,
-  difficulty,
+  scoreKey,
   solveTimes,
   year,
   monthIndex,
@@ -64,8 +64,8 @@ export function SolveHistoryCalendar({
   const calendarDays = useMemo(() => getMonthCalendarDays(year, monthIndex), [year, monthIndex]);
 
   const monthStats = useMemo(
-    () => getMonthStatsForRiddle(solveTimes, challenge.id, year, monthIndex, difficulty),
-    [solveTimes, challenge.id, year, monthIndex, difficulty]
+    () => getMonthStatsForRiddle(solveTimes, challenge.id, year, monthIndex, scoreKey),
+    [solveTimes, challenge.id, year, monthIndex, scoreKey]
   );
 
   const weeks = useMemo(() => {
@@ -198,9 +198,9 @@ export function SolveHistoryCalendar({
         {weeks.map((week) => (
           <View key={week[0].dateKey} style={styles.weekRow}>
             {week.map((cell) => {
-              const durationMs = getRecordedDurationForDifficulty(
+              const durationMs = getRecordedDurationForKey(
                 solveTimes[cell.dateKey]?.[challenge.id],
-                difficulty
+                scoreKey
               );
               const hasTime = cell.inCurrentMonth && durationMs !== null;
               const isBestDay =
